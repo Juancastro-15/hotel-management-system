@@ -22,6 +22,8 @@ function clearSessionStorage() {
   localStorage.removeItem('user_id');
   localStorage.removeItem('user_name');
   localStorage.removeItem('user_email');
+  localStorage.removeItem('edificio_id');
+  localStorage.removeItem('edificio_nombre');
 }
 
 function resetToLoginScreen(message = '') {
@@ -117,12 +119,19 @@ async function registrarNuevoUsuario(event) {
   const email = document.getElementById('reg-email').value;
   const password = document.getElementById('reg-password').value;
   const rol = document.getElementById('reg-rol').value;
+  const edificio_id = localStorage.getItem('edificio_id') || null;
 
   try {
     const res = await fetch(`${API_URL}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre, email, password, rol })
+      body: JSON.stringify({
+        nombre,
+        email,
+        password,
+        rol,
+        ...(edificio_id ? { edificio_id } : {})
+      })
     });
 
     const data = await res.json();
@@ -168,6 +177,11 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
 
       const userEmail = email.toLowerCase();
       localStorage.setItem('user_email', userEmail);
+
+      const edificioId = data.edificio_id || (data.usuario && data.usuario.edificio_id) || '1';
+      const edificioNombre = data.edificio_nombre || (data.usuario && data.usuario.edificio_nombre) || 'Torre Marina Bay';
+      localStorage.setItem('edificio_id', String(edificioId));
+      localStorage.setItem('edificio_nombre', edificioNombre);
 
       document.getElementById('login-error').innerText = '';
       loadedSections.clear();
@@ -246,6 +260,7 @@ function applyRolePermissions() {
   const role = localStorage.getItem('user_role') || 'propietario';
   const isAdmin = role === 'admin' || role === 'administrador';
   const isOperador = role === 'recepcionista' || role === 'operador';
+  const edificioNombre = localStorage.getItem('edificio_nombre') || 'Torre Marina Bay';
 
   document.querySelectorAll('.admin-only').forEach(el => {
     el.style.display = isAdmin ? '' : 'none';
@@ -268,6 +283,31 @@ function applyRolePermissions() {
   if (homeBadge) {
     homeBadge.innerText = badgeText;
     homeBadge.style.background = badgeColor;
+  }
+
+  const buildingBadge = document.getElementById('user-building-badge');
+  if (buildingBadge) {
+    buildingBadge.innerText = `🏢 ${edificioNombre}`;
+  }
+
+  const homeBuildingBadge = document.getElementById('home-building-badge');
+  if (homeBuildingBadge) {
+    homeBuildingBadge.innerText = `🏢 ${edificioNombre}`;
+  }
+
+  const sidebarTitle = document.getElementById('sidebar-building-title');
+  if (sidebarTitle) {
+    sidebarTitle.innerText = `🏢 ${edificioNombre}`;
+  }
+
+  const homeTitle = document.getElementById('home-building-title');
+  if (homeTitle) {
+    homeTitle.innerText = `🏢 ${edificioNombre}`;
+  }
+
+  const roomsTitle = document.getElementById('habitaciones-building-title');
+  if (roomsTitle) {
+    roomsTitle.innerText = `Gestión de Habitaciones - ${edificioNombre}`;
   }
 }
 
@@ -393,12 +433,19 @@ async function guardarNuevoUsuarioAdmin(event) {
   const email = document.getElementById('create-user-email').value;
   const password = document.getElementById('create-user-password').value;
   const rol = document.getElementById('create-user-rol').value;
+  const edificio_id = localStorage.getItem('edificio_id') || null;
 
   try {
     const res = await authFetch(`${API_URL}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre, email, password, rol })
+      body: JSON.stringify({
+        nombre,
+        email,
+        password,
+        rol,
+        ...(edificio_id ? { edificio_id } : {})
+      })
     });
 
     const data = await res.json();
@@ -505,6 +552,7 @@ async function loadRooms() {
   const role = localStorage.getItem('user_role') || 'propietario';
   const userId = localStorage.getItem('user_id');
   const userEmail = localStorage.getItem('user_email') || '';
+  const edificioId = localStorage.getItem('edificio_id');
 
   try {
     const res = await authFetch(`${API_URL}/habitaciones`);
@@ -512,6 +560,13 @@ async function loadRooms() {
 
     const data = await res.json();
     let rooms = Array.isArray(data) ? data : (data.habitaciones || data.data || []);
+
+    if (edificioId) {
+      rooms = rooms.filter(room => {
+        if (room.edificio_id === undefined || room.edificio_id === null) return true;
+        return String(room.edificio_id) === String(edificioId);
+      });
+    }
 
     if (role === 'propietario') {
       rooms = rooms.filter(room => {
@@ -930,6 +985,12 @@ function confirmarIngresoHuesped(id) {
   abrirModalRecepcionCheckIn(id, huesped, fIngreso, fSalida);
 }
 
+function getBuildingEmailDomain() {
+  const edificioNombre = (localStorage.getItem('edificio_nombre') || 'edificio').toLowerCase();
+  const slug = edificioNombre.replace(/[^a-z0-9]/g, '');
+  return `${slug || 'edificio'}.com`;
+}
+
 async function guardarCheckInOficial(event) {
   event.preventDefault();
 
@@ -957,7 +1018,7 @@ async function guardarCheckInOficial(event) {
   const vehiculo = getVal('checkin-op-vehiculo') || 'NO';
   const placa = getVal('checkin-op-placa');
   const observaciones = getVal('checkin-op-obs');
-  const email = `huesped_${documento}@marinabay.com`;
+  const email = `huesped_${documento}@${getBuildingEmailDomain()}`;
 
   const filasAcompanantes = document.querySelectorAll('#contenedor-acompanantes > div');
   const acompanantes = [];
@@ -1594,6 +1655,7 @@ async function saveRoom(event) {
   event.preventDefault();
   const idEdit = document.getElementById('room-id-edit').value;
   const isEditing = idEdit !== '';
+  const edificio_id = localStorage.getItem('edificio_id') || null;
 
   const payload = {
     numero: document.getElementById('room-number').value,
@@ -1603,7 +1665,8 @@ async function saveRoom(event) {
     nombres_propietario: document.getElementById('owner-name').value,
     apellidos_propietario: document.getElementById('owner-lastname').value,
     celular_propietario: document.getElementById('owner-phone').value,
-    estado: 'Disponible'
+    estado: 'Disponible',
+    ...(edificio_id ? { edificio_id } : {})
   };
 
   const url = isEditing ? `${API_URL}/habitaciones/${idEdit}` : `${API_URL}/habitaciones`;

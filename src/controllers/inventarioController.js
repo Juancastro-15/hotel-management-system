@@ -1,12 +1,12 @@
 const db = require('../config/db');
 
-// Registrar una boleta individual
 const crearBoleta = async (req, res) => {
   const { numero_boleta, habitacion_id } = req.body;
+  const edificioId = req.usuario?.edificio_id || 1;
   try {
     const resultado = await db.query(
-      'INSERT INTO boletas (numero_boleta, habitacion_id, usada) VALUES ($1, $2, false) RETURNING *',
-      [numero_boleta, habitacion_id]
+      'INSERT INTO boletas (numero_boleta, habitacion_id, usada, edificio_id) VALUES ($1, $2, false, $3) RETURNING *',
+      [numero_boleta, habitacion_id, edificioId]
     );
     res.status(201).json({ mensaje: 'Boleta registrada con éxito', boleta: resultado.rows[0] });
   } catch (err) {
@@ -15,12 +15,12 @@ const crearBoleta = async (req, res) => {
   }
 };
 
-// Registro masivo de boletas por rango (Ej. 10001 a 10010)
 const registrarBoletasMasivas = async (req, res) => {
   const { habitacion_id, inicio, fin } = req.body;
+  const edificioId = req.usuario?.edificio_id || 1;
   try {
-    const inicioNum = parseInt(inicio);
-    const finNum = parseInt(fin);
+    const inicioNum = parseInt(inicio, 10);
+    const finNum = parseInt(fin, 10);
 
     if (isNaN(inicioNum) || isNaN(finNum) || finNum < inicioNum) {
       return res.status(400).json({ error: 'Rango de boletas inválido' });
@@ -29,10 +29,10 @@ const registrarBoletasMasivas = async (req, res) => {
     for (let i = inicioNum; i <= finNum; i++) {
       const numero_boleta = String(i);
       await db.query(
-        `INSERT INTO boletas (numero_boleta, habitacion_id, usada) 
-         VALUES ($1, $2, false) 
+        `INSERT INTO boletas (numero_boleta, habitacion_id, usada, edificio_id)
+         VALUES ($1, $2, false, $3)
          ON CONFLICT (numero_boleta) DO NOTHING`,
-        [numero_boleta, habitacion_id]
+        [numero_boleta, habitacion_id, edificioId]
       );
     }
 
@@ -43,15 +43,24 @@ const registrarBoletasMasivas = async (req, res) => {
   }
 };
 
-// Consultar todas las boletas
 const obtenerBoletas = async (req, res) => {
   try {
-    const resultado = await db.query(`
-      SELECT b.*, h.numero as numero_habitacion 
-      FROM boletas b 
+    const edificioId = req.usuario?.edificio_id || null;
+    let query = `
+      SELECT b.*, h.numero as numero_habitacion
+      FROM boletas b
       LEFT JOIN habitaciones h ON b.habitacion_id = h.id
-      ORDER BY b.id DESC
-    `);
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (edificioId) {
+      params.push(edificioId);
+      query += ` AND b.edificio_id = $${params.length}`;
+    }
+
+    query += ' ORDER BY b.id DESC';
+    const resultado = await db.query(query, params);
     res.json(resultado.rows);
   } catch (err) {
     console.error('Error al obtener boletas:', err);
@@ -59,13 +68,13 @@ const obtenerBoletas = async (req, res) => {
   }
 };
 
-// Registrar una manilla individual
 const crearManilla = async (req, res) => {
   const { codigo_manilla } = req.body;
+  const edificioId = req.usuario?.edificio_id || 1;
   try {
     const resultado = await db.query(
-      'INSERT INTO manillas (codigo_manilla, estado) VALUES ($1, \'libre\') RETURNING *',
-      [codigo_manilla]
+      `INSERT INTO manillas (codigo_manilla, estado, edificio_id) VALUES ($1, 'libre', $2) RETURNING *`,
+      [codigo_manilla, edificioId]
     );
     res.status(201).json({ mensaje: 'Manilla registrada con éxito', manilla: resultado.rows[0] });
   } catch (err) {
@@ -74,12 +83,12 @@ const crearManilla = async (req, res) => {
   }
 };
 
-// Registro masivo de manillas por rango (Ej. 5001 a 5020)
 const registrarManillasMasivas = async (req, res) => {
   const { inicio, fin } = req.body;
+  const edificioId = req.usuario?.edificio_id || 1;
   try {
-    const inicioNum = parseInt(inicio);
-    const finNum = parseInt(fin);
+    const inicioNum = parseInt(inicio, 10);
+    const finNum = parseInt(fin, 10);
 
     if (isNaN(inicioNum) || isNaN(finNum) || finNum < inicioNum) {
       return res.status(400).json({ error: 'Rango de manillas inválido' });
@@ -88,10 +97,10 @@ const registrarManillasMasivas = async (req, res) => {
     for (let i = inicioNum; i <= finNum; i++) {
       const codigo_manilla = String(i);
       await db.query(
-        `INSERT INTO manillas (codigo_manilla, estado) 
-         VALUES ($1, 'libre') 
+        `INSERT INTO manillas (codigo_manilla, estado, edificio_id)
+         VALUES ($1, 'libre', $2)
          ON CONFLICT (codigo_manilla) DO NOTHING`,
-        [codigo_manilla]
+        [codigo_manilla, edificioId]
       );
     }
 
@@ -102,10 +111,19 @@ const registrarManillasMasivas = async (req, res) => {
   }
 };
 
-// Consultar todas las manillas
 const obtenerManillas = async (req, res) => {
   try {
-    const resultado = await db.query('SELECT * FROM manillas ORDER BY id DESC');
+    const edificioId = req.usuario?.edificio_id || null;
+    let query = 'SELECT * FROM manillas WHERE 1=1';
+    const params = [];
+
+    if (edificioId) {
+      params.push(edificioId);
+      query += ` AND edificio_id = $${params.length}`;
+    }
+
+    query += ' ORDER BY id DESC';
+    const resultado = await db.query(query, params);
     res.json(resultado.rows);
   } catch (err) {
     console.error('Error al obtener manillas:', err);

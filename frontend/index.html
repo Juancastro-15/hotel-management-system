@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Torre Marina Bay - Sistema de Gestión</title>
+  <title>Sistema de Gestión Inmobiliaria & Hotelera</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -11,8 +11,8 @@
   <!-- Vista 1: Login y Registro -->
   <div id="login-screen" class="screen">
     <div class="login-card" style="background: white; padding: 30px; border-radius: 12px; width: 360px; box-shadow: 0 8px 20px rgba(0,0,0,0.15); text-align: center;">
-      <h1 style="margin: 0 0 5px 0; color: #1a252f; font-size: 22px;">🏢 Torre Marina Bay</h1>
-      <p style="margin: 0 0 20px 0; color: #666; font-size: 13px;">Bocagrande, Cartagena</p>
+      <h1 style="margin: 0 0 5px 0; color: #1a252f; font-size: 22px;">🏢 Gestión Inmobiliaria & Hotelera</h1>
+      <p style="margin: 0 0 20px 0; color: #666; font-size: 13px;">Acceso por edificio · Cartagena, Colombia</p>
 
       <!-- Formulario de Login -->
       <div id="form-login-container">
@@ -57,8 +57,8 @@
     <!-- Sidebar -->
     <aside id="main-sidebar" class="sidebar hidden" style="display: none;">
       <div style="padding: 10px 0 20px 0; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 15px;">
-        <h2 style="margin: 0; font-size: 18px; color: #fff;">🏢 Marina Bay</h2>
-        <small style="color: #aaa; font-size: 11px;">Bocagrande</small>
+        <h2 id="sidebar-building-title" style="margin: 0; font-size: 18px; color: #fff;">🏢 Gestión</h2>
+        <small id="sidebar-building-subtitle" style="color: #aaa; font-size: 11px;">Panel Operativo</small>
       </div>
       <nav>
         <button onclick="showHomePortal()" style="background: rgba(255,255,255,0.08); margin-bottom: 15px; border-left: 3px solid #007bff;">🏠 Inicio / Atajos</button>
@@ -77,10 +77,11 @@
       <!-- VISTA CENTRADA DE ATAJOS -->
       <section id="sec-home-portal" class="module" style="max-width: 900px; margin: 40px auto; text-align: center;">
         <div style="background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05);">
-          <h1 style="margin: 0 0 5px 0; color: #1a252f; font-size: 32px;">🏢 Torre Marina Bay</h1>
+          <h1 id="home-building-title" style="margin: 0 0 5px 0; color: #1a252f; font-size: 32px;">🏢 Portal de Administración</h1>
           <p style="margin: 0 0 15px 0; color: #6c757d; font-size: 15px;">Sistema de Administración Inmobiliaria & Hotelera</p>
 
-          <div style="margin-bottom: 35px;">
+          <div style="margin-bottom: 35px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+            <span id="home-building-badge" style="font-size: 13px; padding: 6px 16px; border-radius: 20px; background: #1a252f; color: white; font-weight: bold; display: inline-block;">🏢 Edificio</span>
             <span id="home-user-badge" style="font-size: 13px; padding: 6px 16px; border-radius: 20px; color: white; font-weight: bold; display: inline-block;"></span>
           </div>
 
@@ -138,8 +139,11 @@
       <section id="sec-habitaciones" class="module hidden">
         <header class="module-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
           <div>
-            <h2 style="margin: 0; color: #1a252f;">Gestión de Habitaciones - Torre Marina Bay</h2>
-            <span id="user-role-badge" style="font-size: 11px; padding: 3px 8px; border-radius: 12px; color: white; font-weight: bold; display: inline-block; margin-top: 5px;"></span>
+            <h2 id="habitaciones-building-title" style="margin: 0; color: #1a252f;">Gestión de Habitaciones</h2>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 5px;">
+              <span id="user-building-badge" style="font-size: 11px; padding: 3px 8px; border-radius: 12px; background: #1a252f; color: white; font-weight: bold; display: inline-block;"></span>
+              <span id="user-role-badge" style="font-size: 11px; padding: 3px 8px; border-radius: 12px; color: white; font-weight: bold; display: inline-block;"></span>
+            </div>
           </div>
 
           <div style="display: flex; gap: 10px; flex-wrap: wrap;">
@@ -412,7 +416,7 @@
         <header style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
           <div>
             <h2 style="margin: 0; color: #1a252f;">📊 Reportes Gerenciales</h2>
-            <p style="color: #6c757d; margin: 5px 0 0 0; font-size: 14px;">Resumen operativo de ocupación, correspondencia y movimiento de visitas en la torre.</p>
+            <p style="color: #6c757d; margin: 5px 0 0 0; font-size: 14px;">Resumen operativo de ocupación, correspondencia y movimiento de visitas en el edificio.</p>
           </div>
           <button onclick="cargarReportesDashboard()" style="background: #007bff; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-weight: bold;">🔄 Actualizar Reporte</button>
         </header>
@@ -427,7 +431,7 @@
             <h3 id="rep-kpi-paquetes" style="margin: 6px 0 0 0; font-size: 26px; color: #e0a800;">0</h3>
           </div>
           <div style="background: white; padding: 18px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); border-left: 4px solid #007bff;">
-            <span style="font-size: 12px; color: #666; font-weight: bold;">VISITAS EN TORRE</span>
+            <span style="font-size: 12px; color: #666; font-weight: bold;">VISITAS ACTIVAS</span>
             <h3 id="rep-kpi-visitas-activas" style="margin: 6px 0 0 0; font-size: 26px; color: #007bff;">0</h3>
           </div>
           <div style="background: white; padding: 18px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); border-left: 4px solid #6f42c1;">
