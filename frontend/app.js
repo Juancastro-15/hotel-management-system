@@ -6,6 +6,7 @@ let allVisitas = [];
 let manillasDisponiblesCache = [];
 let pestanaVisitasActiva = 'todos';
 let loadedSections = new Set();
+let isHandlingSessionExpiry = false;
 
 function debounce(fn, delay = 200) {
   let timer = null;
@@ -13,6 +14,83 @@ function debounce(fn, delay = 200) {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), delay);
   };
+}
+
+function clearSessionStorage() {
+  localStorage.removeItem('jwt_token');
+  localStorage.removeItem('user_role');
+  localStorage.removeItem('user_id');
+  localStorage.removeItem('user_name');
+  localStorage.removeItem('user_email');
+}
+
+function resetToLoginScreen(message = '') {
+  clearSessionStorage();
+  allRooms = [];
+  allUsers = [];
+  allVisitas = [];
+  manillasDisponiblesCache = [];
+  loadedSections.clear();
+
+  const dashboard = document.getElementById('dashboard-screen');
+  const loginScreen = document.getElementById('login-screen');
+  const sidebar = document.getElementById('main-sidebar');
+
+  if (dashboard) dashboard.classList.add('hidden');
+  if (sidebar) {
+    sidebar.classList.add('hidden');
+    sidebar.style.display = 'none';
+  }
+  if (loginScreen) loginScreen.classList.remove('hidden');
+
+  toggleAuthView('login');
+
+  const loginError = document.getElementById('login-error');
+  if (loginError && message) {
+    loginError.innerText = message;
+  }
+}
+
+async function authFetch(url, options = {}) {
+  const token = localStorage.getItem('jwt_token');
+  const headers = {
+    ...(options.headers || {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  };
+
+  const res = await fetch(url, { ...options, headers });
+
+  if (res.status === 401 || res.status === 403) {
+    let errorMsg = '';
+    try {
+      const cloned = res.clone();
+      const body = await cloned.json();
+      errorMsg = String(body.mensaje || body.error || body.message || '').toLowerCase();
+    } catch {
+      errorMsg = '';
+    }
+
+    const tokenExpirado =
+      res.status === 401 ||
+      errorMsg.includes('token') ||
+      errorMsg.includes('expir') ||
+      errorMsg.includes('jwt') ||
+      errorMsg.includes('invalid') ||
+      errorMsg.includes('no autorizado') ||
+      errorMsg.includes('unauthorized');
+
+    if (tokenExpirado && !isHandlingSessionExpiry) {
+      isHandlingSessionExpiry = true;
+      alert('Tu sesión expiró o el token ya no es válido. Inicia sesión nuevamente.');
+      resetToLoginScreen('Tu sesión expiró. Por favor inicia sesión de nuevo.');
+      setTimeout(() => {
+        isHandlingSessionExpiry = false;
+      }, 500);
+      throw new Error('Sesión expirada');
+    }
+  }
+
+  return res;
 }
 
 function toggleAuthView(view) {
@@ -91,6 +169,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
       const userEmail = email.toLowerCase();
       localStorage.setItem('user_email', userEmail);
 
+      document.getElementById('login-error').innerText = '';
       loadedSections.clear();
       allVisitas = [];
       showDashboard();
@@ -195,19 +274,25 @@ function applyRolePermissions() {
 // --- MÓDULO DE CLIENTES / USUARIOS / PERFIL ---
 
 async function loadUsers() {
-  const role = localStorage.getItem('user_role') || 'propietario';
+  const role = (localStorage.getItem('user_role') || 'propietario').toLowerCase();
   const isAdmin = role === 'admin' || role === 'administrador';
 
-  if (!isAdmin) {
+  const mostrarPerfil = (aviso = '') => {
     document.getElementById('admin-users-view').style.display = 'none';
     document.getElementById('non-admin-profile-view').style.display = 'block';
     document.getElementById('users-module-title').innerText = 'Mi Perfil de Usuario';
-    document.getElementById('users-module-desc').innerText = 'Consulta y actualiza tus datos registrados.';
+    document.getElementById('users-module-desc').innerText =
+      aviso || 'Consulta y actualiza tus datos registrados.';
 
     document.getElementById('profile-nombre').value = localStorage.getItem('user_name') || '';
     document.getElementById('profile-email').value = localStorage.getItem('user_email') || '';
-    document.getElementById('profile-rol').value = (role === 'propietario' ? '🏠 Propietario' : '🛎️ Recepcionista');
+    document.getElementById('profile-rol').value =
+      role === 'propietario' ? '🏠 Propietario' : '🛎️ Recepcionista / Operador';
     loadedSections.add('clientes');
+  };
+
+  if (!isAdmin) {
+    mostrarPerfil();
     return;
   }
 
@@ -216,12 +301,13 @@ async function loadUsers() {
   document.getElementById('users-module-title').innerText = 'Gestión de Clientes y Usuarios';
   document.getElementById('users-module-desc').innerText = 'Administra las cuentas registradas, permisos y roles de la plataforma.';
 
-  const token = localStorage.getItem('jwt_token');
-
   try {
-    const res = await fetch(`${API_URL}/usuarios`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await authFetch(`${API_URL}/usuarios`);
+
+    if (res.status === 403) {
+      mostrarPerfil('Tu cuenta no tiene permisos de administrador para listar todos los usuarios.');
+      return;
+    }
 
     if (res.ok) {
       const data = await res.json();
@@ -230,7 +316,9 @@ async function loadUsers() {
       renderUsersTable(allUsers);
     }
   } catch (err) {
-    console.error('Error al cargar usuarios:', err);
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar usuarios:', err);
+    }
   }
 }
 
@@ -305,15 +393,11 @@ async function guardarNuevoUsuarioAdmin(event) {
   const email = document.getElementById('create-user-email').value;
   const password = document.getElementById('create-user-password').value;
   const rol = document.getElementById('create-user-rol').value;
-  const token = localStorage.getItem('jwt_token');
 
   try {
-    const res = await fetch(`${API_URL}/auth/register`, {
+    const res = await authFetch(`${API_URL}/auth/register`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ nombre, email, password, rol })
     });
 
@@ -326,7 +410,9 @@ async function guardarNuevoUsuarioAdmin(event) {
       alert('Error al crear usuario: ' + (data.mensaje || data.error || 'No se pudo completar la operación'));
     }
   } catch (err) {
-    alert('Error de conexión con el servidor.');
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión con el servidor.');
+    }
   }
 }
 
@@ -355,15 +441,11 @@ async function guardarEdicionUsuario(event) {
   const email = document.getElementById('edit-user-email').value;
   const rol = document.getElementById('edit-user-rol').value;
   const nuevoPassword = document.getElementById('edit-user-password').value;
-  const token = localStorage.getItem('jwt_token');
 
   try {
-    const res = await fetch(`${API_URL}/usuarios/${uId}`, {
+    const res = await authFetch(`${API_URL}/usuarios/${uId}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ nombre, email, rol })
     });
 
@@ -374,12 +456,9 @@ async function guardarEdicionUsuario(event) {
     }
 
     if (nuevoPassword.trim() !== '') {
-      await fetch(`${API_URL}/usuarios/${uId}/password`, {
+      await authFetch(`${API_URL}/usuarios/${uId}/password`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nuevoPassword })
       });
     }
@@ -388,18 +467,18 @@ async function guardarEdicionUsuario(event) {
     closeUserModal();
     loadUsers();
   } catch (err) {
-    alert('Error de conexión con el servidor');
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión con el servidor');
+    }
   }
 }
 
 async function eliminarUsuario(id, nombre) {
   if (!confirm(`¿Estás seguro de eliminar la cuenta de "${nombre}"?`)) return;
-  const token = localStorage.getItem('jwt_token');
 
   try {
-    const res = await fetch(`${API_URL}/usuarios/${id}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${token}` }
+    const res = await authFetch(`${API_URL}/usuarios/${id}`, {
+      method: 'DELETE'
     });
 
     if (res.ok) {
@@ -407,7 +486,9 @@ async function eliminarUsuario(id, nombre) {
       loadUsers();
     }
   } catch (err) {
-    alert('Error de conexión');
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión');
+    }
   }
 }
 
@@ -421,17 +502,15 @@ async function actualizarMiPerfil(event) {
 // --- MÓDULO DE HABITACIONES / PROPIEDADES ---
 
 async function loadRooms() {
-  const token = localStorage.getItem('jwt_token');
   const role = localStorage.getItem('user_role') || 'propietario';
   const userId = localStorage.getItem('user_id');
   const userEmail = localStorage.getItem('user_email') || '';
 
   try {
-    const res = await fetch(`${API_URL}/habitaciones`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    const data = await res.json();
+    const res = await authFetch(`${API_URL}/habitaciones`);
+    if (!res.ok) return;
 
+    const data = await res.json();
     let rooms = Array.isArray(data) ? data : (data.habitaciones || data.data || []);
 
     if (role === 'propietario') {
@@ -447,7 +526,9 @@ async function loadRooms() {
     renderRoomsTable(allRooms);
     updateKPIs(allRooms);
   } catch (err) {
-    console.error('Error al cargar habitaciones:', err);
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar habitaciones:', err);
+    }
   }
 }
 
@@ -550,15 +631,10 @@ async function enviarAvisoCheckIn(event) {
     return;
   }
 
-  const token = localStorage.getItem('jwt_token');
-
   try {
-    const res = await fetch(`${API_URL}/habitaciones/${roomId}`, {
+    const res = await authFetch(`${API_URL}/habitaciones/${roomId}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         estado: 'Reservado / Por llegar',
         proximo_huesped: huesped,
@@ -576,23 +652,20 @@ async function enviarAvisoCheckIn(event) {
       alert('Error: ' + (data.mensaje || 'No se pudo registrar el aviso'));
     }
   } catch (err) {
-    console.error('Error:', err);
-    alert('Error de conexión con el servidor');
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error:', err);
+      alert('Error de conexión con el servidor');
+    }
   }
 }
 
 async function cancelarPreReserva(id, numeroApto) {
   if (!confirm(`¿Estás seguro de cancelar la reserva para el Apto ${numeroApto}? Volverá a estar Disponible.`)) return;
 
-  const token = localStorage.getItem('jwt_token');
-
   try {
-    const res = await fetch(`${API_URL}/habitaciones/${id}`, {
+    const res = await authFetch(`${API_URL}/habitaciones/${id}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         estado: 'Disponible',
         proximo_huesped: null,
@@ -609,8 +682,10 @@ async function cancelarPreReserva(id, numeroApto) {
       alert('Error al cancelar: ' + (data.mensaje || 'No se pudo completar la operación'));
     }
   } catch (err) {
-    console.error('Error:', err);
-    alert('Error de conexión con el servidor');
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error:', err);
+      alert('Error de conexión con el servidor');
+    }
   }
 }
 
@@ -708,11 +783,8 @@ function procesarEscaneoCedula(textoRaw, target) {
 }
 
 async function obtenerManillasDisponibles() {
-  const token = localStorage.getItem('jwt_token');
   try {
-    const res = await fetch(`${API_URL}/inventario/manillas`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await authFetch(`${API_URL}/inventario/manillas`);
     if (res.ok) {
       const data = await res.json();
       return data
@@ -721,7 +793,9 @@ async function obtenerManillasDisponibles() {
         .sort((a, b) => parseInt(a) - parseInt(b));
     }
   } catch (err) {
-    console.error('Error al consultar manillas libres:', err);
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al consultar manillas libres:', err);
+    }
   }
   return [];
 }
@@ -864,7 +938,6 @@ async function guardarCheckInOficial(event) {
     return el ? el.value : '';
   };
 
-  const token = localStorage.getItem('jwt_token');
   const habitacion_id = getVal('checkin-op-room-id');
 
   const nom1 = getVal('checkin-op-nombre1');
@@ -931,12 +1004,9 @@ async function guardarCheckInOficial(event) {
   });
 
   try {
-    const resCliente = await fetch(`${API_URL}/clientes`, {
+    const resCliente = await authFetch(`${API_URL}/clientes`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ nombre: nombreCompleto, email, telefono, documento, tipo_documento: tipo_documento_titular })
     });
 
@@ -971,12 +1041,9 @@ async function guardarCheckInOficial(event) {
       payloadReserva.boleta = boleta.trim();
     }
 
-    const resReserva = await fetch(`${API_URL}/reservas`, {
+    const resReserva = await authFetch(`${API_URL}/reservas`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payloadReserva)
     });
 
@@ -986,12 +1053,9 @@ async function guardarCheckInOficial(event) {
       return;
     }
 
-    await fetch(`${API_URL}/habitaciones/${habitacion_id}`, {
+    await authFetch(`${API_URL}/habitaciones/${habitacion_id}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         estado: 'Ocupada',
         proximo_huesped: null,
@@ -1005,8 +1069,10 @@ async function guardarCheckInOficial(event) {
     loadRooms();
     loadHistorialReservas();
   } catch (err) {
-    console.error('Error al procesar Check-In:', err);
-    alert('Ocurrió un error de conexión al procesar el Check-In oficial.');
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al procesar Check-In:', err);
+      alert('Ocurrió un error de conexión al procesar el Check-In oficial.');
+    }
   }
 }
 
@@ -1049,16 +1115,13 @@ function closeGestionAcompanantesModal() {
 }
 
 async function cargarOcupantesActuales(reservaId) {
-  const token = localStorage.getItem('jwt_token');
   const tbody = document.getElementById('tabla-ocupantes-actuales');
   if (!tbody) return;
 
   tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #666;">Cargando acompañantes...</td></tr>';
 
   try {
-    const res = await fetch(`${API_URL}/reservas/${reservaId}/acompanantes`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await authFetch(`${API_URL}/reservas/${reservaId}/acompanantes`);
 
     if (res.ok) {
       const ocupantes = await res.json();
@@ -1088,14 +1151,15 @@ async function cargarOcupantesActuales(reservaId) {
       tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">No se pudo cargar la lista de acompañantes.</td></tr>';
     }
   } catch (err) {
-    console.error('Error al obtener acompañantes:', err);
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">Error de conexión con el servidor.</td></tr>';
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al obtener acompañantes:', err);
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">Error de conexión con el servidor.</td></tr>';
+    }
   }
 }
 
 async function guardarNuevoAcompananteExistente(event) {
   event.preventDefault();
-  const token = localStorage.getItem('jwt_token');
   const reserva_id = document.getElementById('acomp-reserva-id').value;
 
   const getVal = (id) => {
@@ -1125,12 +1189,9 @@ async function guardarNuevoAcompananteExistente(event) {
   };
 
   try {
-    const res = await fetch(`${API_URL}/reservas/${reserva_id}/acompanantes`, {
+    const res = await authFetch(`${API_URL}/reservas/${reserva_id}/acompanantes`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
 
@@ -1156,8 +1217,10 @@ async function guardarNuevoAcompananteExistente(event) {
       alert('Error: ' + (errData.error || 'No se pudo agregar el acompañante'));
     }
   } catch (err) {
-    console.error('Error al agregar acompañante:', err);
-    alert('Error de conexión con el servidor.');
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al agregar acompañante:', err);
+      alert('Error de conexión con el servidor.');
+    }
   }
 }
 
@@ -1279,11 +1342,8 @@ async function cargarSelectHabitaciones() {
   const select = document.getElementById('input-boleta-habitacion-id');
   if (!select) return;
 
-  const token = localStorage.getItem('jwt_token');
   try {
-    const res = await fetch(`${API_URL}/habitaciones`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await authFetch(`${API_URL}/habitaciones`);
 
     if (res.ok) {
       const data = await res.json();
@@ -1298,7 +1358,9 @@ async function cargarSelectHabitaciones() {
       ).join('');
     }
   } catch (err) {
-    console.error('Error al cargar habitaciones:', err);
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar habitaciones:', err);
+    }
   }
 }
 
@@ -1313,15 +1375,10 @@ async function registrarBoletasMasivas(event) {
     return;
   }
 
-  const token = localStorage.getItem('jwt_token');
-
   try {
-    const res = await fetch(`${API_URL}/inventario/boletas/masivo`, {
+    const res = await authFetch(`${API_URL}/inventario/boletas/masivo`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ habitacion_id, inicio, fin })
     });
 
@@ -1334,7 +1391,9 @@ async function registrarBoletasMasivas(event) {
       alert('Error: ' + (data.error || 'No se pudieron crear las boletas'));
     }
   } catch (err) {
-    alert('Error de conexión con el servidor.');
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión con el servidor.');
+    }
   }
 }
 
@@ -1348,15 +1407,10 @@ async function registrarManillasMasivas(event) {
     return;
   }
 
-  const token = localStorage.getItem('jwt_token');
-
   try {
-    const res = await fetch(`${API_URL}/inventario/manillas/masivo`, {
+    const res = await authFetch(`${API_URL}/inventario/manillas/masivo`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ inicio, fin })
     });
 
@@ -1369,7 +1423,9 @@ async function registrarManillasMasivas(event) {
       alert('Error: ' + (data.error || 'No se pudieron registrar las manillas'));
     }
   } catch (err) {
-    alert('Error de conexión con el servidor.');
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión con el servidor.');
+    }
   }
 }
 
@@ -1383,14 +1439,11 @@ async function cargarInventario() {
 }
 
 async function cargarBoletas() {
-  const token = localStorage.getItem('jwt_token');
   const tbody = document.getElementById('lista-boletas');
   if (!tbody) return;
 
   try {
-    const res = await fetch(`${API_URL}/inventario/boletas`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await authFetch(`${API_URL}/inventario/boletas`);
 
     if (res.ok) {
       const data = await res.json();
@@ -1417,19 +1470,18 @@ async function cargarBoletas() {
       }).join('');
     }
   } catch (err) {
-    console.error('Error al cargar boletas:', err);
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar boletas:', err);
+    }
   }
 }
 
 async function cargarManillas() {
-  const token = localStorage.getItem('jwt_token');
   const tbody = document.getElementById('lista-manillas');
   if (!tbody) return;
 
   try {
-    const res = await fetch(`${API_URL}/inventario/manillas`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await authFetch(`${API_URL}/inventario/manillas`);
 
     if (res.ok) {
       const data = await res.json();
@@ -1456,7 +1508,9 @@ async function cargarManillas() {
       }).join('');
     }
   } catch (err) {
-    console.error('Error al cargar manillas:', err);
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar manillas:', err);
+    }
   }
 }
 
@@ -1488,12 +1542,10 @@ async function eliminarSeleccionados() {
 
   if (!confirm(`¿Eliminar las ${checkboxes.length} propiedades seleccionadas?`)) return;
 
-  const token = localStorage.getItem('jwt_token');
   const promesas = Array.from(checkboxes).map(async (cb) => {
     try {
-      const res = await fetch(`${API_URL}/habitaciones/${cb.value}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
+      const res = await authFetch(`${API_URL}/habitaciones/${cb.value}`, {
+        method: 'DELETE'
       });
       return res.ok;
     } catch {
@@ -1554,17 +1606,13 @@ async function saveRoom(event) {
     estado: 'Disponible'
   };
 
-  const token = localStorage.getItem('jwt_token');
   const url = isEditing ? `${API_URL}/habitaciones/${idEdit}` : `${API_URL}/habitaciones`;
   const method = isEditing ? 'PUT' : 'POST';
 
   try {
-    const res = await fetch(url, {
+    const res = await authFetch(url, {
       method: method,
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
 
@@ -1576,19 +1624,20 @@ async function saveRoom(event) {
       alert('Error al guardar: ' + (data.mensaje || 'Error desconocido'));
     }
   } catch (err) {
-    console.error(err);
-    alert('Error de conexión con el servidor');
+    if (err.message !== 'Sesión expirada') {
+      console.error(err);
+      alert('Error de conexión con el servidor');
+    }
   }
 }
 
 async function realizarCheckOut(id) {
-  const token = localStorage.getItem('jwt_token');
   if (!confirm('¿Desea realizar el Check-Out de esta habitación y liberarla?')) return;
 
   try {
-    const res = await fetch(`${API_URL}/habitaciones/${id}`, {
+    const res = await authFetch(`${API_URL}/habitaciones/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ estado: 'Disponible' })
     });
     if (res.ok) {
@@ -1597,38 +1646,37 @@ async function realizarCheckOut(id) {
     } else {
       alert('No se pudo realizar el Check-Out');
     }
-  } catch {
-    alert('Error de conexión');
+  } catch (err) {
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión');
+    }
   }
 }
 
 async function eliminarHabitacion(id, numero) {
   if (!confirm(`¿Eliminar la propiedad "${numero}"?`)) return;
-  const token = localStorage.getItem('jwt_token');
   try {
-    const res = await fetch(`${API_URL}/habitaciones/${id}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${token}` }
+    const res = await authFetch(`${API_URL}/habitaciones/${id}`, {
+      method: 'DELETE'
     });
     if (res.ok) loadRooms();
     else alert('No se pudo eliminar');
-  } catch {
-    alert('Error de conexión');
+  } catch (err) {
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión');
+    }
   }
 }
 
 // --- HISTORIAL DE RESERVAS & COMPROBANTES ---
 async function loadHistorialReservas() {
-  const token = localStorage.getItem('jwt_token');
   const tbody = document.getElementById('historial-list');
   if (!tbody) return;
 
   tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: #666;">Cargando reservas...</td></tr>`;
 
   try {
-    const res = await fetch(`${API_URL}/reservas`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await authFetch(`${API_URL}/reservas`);
 
     if (res.ok) {
       const data = await res.json();
@@ -1637,7 +1685,9 @@ async function loadHistorialReservas() {
       renderTablaHistorial(reservas);
     }
   } catch (err) {
-    console.error('Error al cargar reservas:', err);
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar reservas:', err);
+    }
   }
 }
 
@@ -1685,12 +1735,9 @@ function renderTablaHistorial(lista) {
 }
 
 async function descargarComprobantePDF(reservaId) {
-  const token = localStorage.getItem('jwt_token');
-
   try {
-    const response = await fetch(`${API_URL}/pdf/comprobante/${reservaId}`, {
-      method: 'GET',
-      headers: { 'Authorization': `Bearer ${token}` }
+    const response = await authFetch(`${API_URL}/pdf/comprobante/${reservaId}`, {
+      method: 'GET'
     });
 
     if (response.ok) {
@@ -1713,7 +1760,9 @@ async function descargarComprobantePDF(reservaId) {
       }
     }
   } catch (err) {
-    console.error('Error al cargar PDF:', err);
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar PDF:', err);
+    }
   }
 }
 
@@ -1755,12 +1804,7 @@ const filtrarHabitaciones = debounce(() => {
 }, 200);
 
 function logout() {
-  localStorage.removeItem('jwt_token');
-  localStorage.removeItem('user_role');
-  localStorage.removeItem('user_id');
-  localStorage.removeItem('user_name');
-  localStorage.removeItem('user_email');
-  location.reload();
+  resetToLoginScreen();
 }
 
 // --- LÓGICA DE GESTIÓN DE VISITAS Y PERSONAL (CON PESTAÑAS Y ESCÁNER DESGLOSADO) ---
@@ -1910,7 +1954,6 @@ function procesarEscaneoCedulaPersonal(rawText, prefijo) {
 
 async function guardarRegistroEmpleado(event) {
   event.preventDefault();
-  const token = localStorage.getItem('jwt_token');
 
   const apellido1 = document.getElementById('emp-apellido1').value.trim();
   const apellido2 = document.getElementById('emp-apellido2').value.trim();
@@ -1936,12 +1979,9 @@ async function guardarRegistroEmpleado(event) {
   };
 
   try {
-    const res = await fetch(`${API_URL}/visitas`, {
+    const res = await authFetch(`${API_URL}/visitas`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(nuevoRegistro)
     });
 
@@ -1954,13 +1994,14 @@ async function guardarRegistroEmpleado(event) {
       alert('Error: ' + (data.error || 'No se pudo registrar el ingreso'));
     }
   } catch (err) {
-    alert('Error de conexión con el servidor.');
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión con el servidor.');
+    }
   }
 }
 
 async function guardarRegistroVisitante(event) {
   event.preventDefault();
-  const token = localStorage.getItem('jwt_token');
   const autorizacion = document.getElementById('vis-autorizacion').value;
 
   const apellido1 = document.getElementById('vis-apellido1').value.trim();
@@ -1987,12 +2028,9 @@ async function guardarRegistroVisitante(event) {
   };
 
   try {
-    const res = await fetch(`${API_URL}/visitas`, {
+    const res = await authFetch(`${API_URL}/visitas`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(nuevoRegistro)
     });
 
@@ -2011,21 +2049,20 @@ async function guardarRegistroVisitante(event) {
       alert('Error: ' + (data.error || 'No se pudo registrar el visitante'));
     }
   } catch (err) {
-    alert('Error de conexión con el servidor.');
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión con el servidor.');
+    }
   }
 }
 
 async function cargarVisitasDesdeServidor() {
-  const token = localStorage.getItem('jwt_token');
   const tbody = document.getElementById('tabla-visitas-personal');
   if (!tbody) return;
 
   tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #666;">Cargando registros de visitas...</td></tr>`;
 
   try {
-    const res = await fetch(`${API_URL}/visitas`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await authFetch(`${API_URL}/visitas`);
 
     if (res.ok) {
       const datos = await res.json();
@@ -2036,8 +2073,10 @@ async function cargarVisitasDesdeServidor() {
       tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: red;">No se pudieron cargar los registros.</td></tr>`;
     }
   } catch (err) {
-    console.error('Error al cargar visitas:', err);
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: red;">Error al conectar con el servidor.</td></tr>`;
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar visitas:', err);
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: red;">Error al conectar con el servidor.</td></tr>`;
+    }
   }
 }
 
@@ -2137,12 +2176,9 @@ function renderTablaVisitas() {
 }
 
 async function marcarSalidaVisita(id) {
-  const token = localStorage.getItem('jwt_token');
-
   try {
-    const res = await fetch(`${API_URL}/visitas/${id}/salida`, {
-      method: 'PATCH',
-      headers: { 'Authorization': `Bearer ${token}` }
+    const res = await authFetch(`${API_URL}/visitas/${id}/salida`, {
+      method: 'PATCH'
     });
 
     if (res.ok) {
@@ -2151,20 +2187,17 @@ async function marcarSalidaVisita(id) {
       alert('No se pudo registrar la salida.');
     }
   } catch (err) {
-    alert('Error de conexión con el servidor.');
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión con el servidor.');
+    }
   }
 }
 
 async function resolverAutorizacionVisita(id, nuevoEstadoAuth) {
-  const token = localStorage.getItem('jwt_token');
-
   try {
-    const res = await fetch(`${API_URL}/visitas/${id}/autorizacion`, {
+    const res = await authFetch(`${API_URL}/visitas/${id}/autorizacion`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ autorizacion: nuevoEstadoAuth })
     });
 
@@ -2174,7 +2207,9 @@ async function resolverAutorizacionVisita(id, nuevoEstadoAuth) {
       alert('No se pudo actualizar la autorización.');
     }
   } catch (err) {
-    alert('Error de conexión con el servidor.');
+    if (err.message !== 'Sesión expirada') {
+      alert('Error de conexión con el servidor.');
+    }
   }
 }
 
@@ -2185,12 +2220,8 @@ const filtrarVisitasPersonal = debounce(() => {
 // --- REPORTES GERENCIALES ---
 
 async function cargarReportesDashboard() {
-  const token = localStorage.getItem('jwt_token');
-
   try {
-    const res = await fetch(`${API_URL}/reportes`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await authFetch(`${API_URL}/reportes`);
 
     if (res.ok) {
       const data = await res.json();
@@ -2219,7 +2250,9 @@ async function cargarReportesDashboard() {
       if (elTotalVisitas) elTotalVisitas.innerText = totalVisitas;
     }
   } catch (err) {
-    console.error('Error al cargar reportes en la interfaz:', err);
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar reportes en la interfaz:', err);
+    }
   }
 }
 
