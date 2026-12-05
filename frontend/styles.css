@@ -19,16 +19,18 @@ body {
   display: flex;
   justify-content: center;
   align-items: center;
-  height: 100vh;
+  min-height: 100vh;
   background: #2c3e50;
+  padding: 1rem;
 }
 
 .login-card {
   background: white;
   padding: 2rem;
   border-radius: 8px;
-  box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
   width: 320px;
+  max-width: 100%;
 }
 
 .login-card input {
@@ -47,6 +49,11 @@ body {
   border: none;
   border-radius: 4px;
   cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.login-card button:hover {
+  background: #2980b9;
 }
 
 /* Dashboard Layout */
@@ -57,6 +64,7 @@ body {
 
 .sidebar {
   width: 240px;
+  flex-shrink: 0;
   background: #2c3e50;
   color: white;
   padding: 1.5rem;
@@ -73,15 +81,28 @@ body {
   text-align: left;
   cursor: pointer;
   border-radius: 4px;
+  transition: background-color 0.2s ease;
 }
 
 .sidebar nav button:hover {
   background: #34495e;
 }
 
+.sidebar nav button.btn-logout {
+  background: rgba(220, 53, 69, 0.18);
+  color: #ffccd2;
+}
+
+.sidebar nav button.btn-logout:hover {
+  background: #dc3545;
+  color: #ffffff;
+}
+
 .content {
   flex: 1;
+  min-width: 0;
   padding: 2rem;
+  overflow-x: auto;
 }
 
 /* Tablas */
@@ -92,9 +113,11 @@ body {
   background: white;
   border-radius: 8px;
   overflow: hidden;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
 }
 
-.data-table th, .data-table td {
+.data-table th,
+.data-table td {
   padding: 12px 15px;
   text-align: left;
   border-bottom: 1px solid #eee;
@@ -103,6 +126,11 @@ body {
 
 .data-table th {
   background-color: #f8f9fa;
+  font-weight: 600;
+}
+
+.data-table tbody tr:hover {
+  background-color: #fafbfd;
 }
 
 .error-msg {
@@ -121,6 +149,10 @@ body {
   margin-right: 4px;
 }
 
+.btn-checkin:hover {
+  background-color: #218838;
+}
+
 .btn-checkout {
   background-color: #17a2b8;
   color: white;
@@ -131,20 +163,30 @@ body {
   margin-right: 4px;
 }
 
+.btn-checkout:hover {
+  background-color: #138496;
+}
+
 /* ==========================================================
    ESTILOS NUEVOS: Modales, Cámaras y Vistas Previas de Fotos
    ========================================================== */
 .modal {
+  display: flex;
   animation: fadeIn 0.2s ease-in-out;
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* Contenedor de video para la captura de fotos webcams */
-#cam-preview, video {
+#cam-preview,
+video {
   border-radius: 6px;
   background-color: #000;
   object-fit: cover;
@@ -166,4 +208,19 @@ body {
   border: 1px solid #e0e0e0;
   border-radius: 8px;
   background-color: #fafafa;
+}
+
+@media (max-width: 768px) {
+  #dashboard-screen {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+    padding: 1rem;
+  }
+
+  .content {
+    padding: 1rem;
+  }
 }

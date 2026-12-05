@@ -1,14 +1,24 @@
 const API_URL = 'https://hotel-management-system-dun5.onrender.com/api';
 
-let allRooms = []; 
+let allRooms = [];
 let allUsers = [];
+let allVisitas = [];
 let manillasDisponiblesCache = [];
 let pestanaVisitasActiva = 'todos';
+let loadedSections = new Set();
+
+function debounce(fn, delay = 200) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), delay);
+  };
+}
 
 function toggleAuthView(view) {
   const loginContainer = document.getElementById('form-login-container');
   const registerContainer = document.getElementById('form-register-container');
-  
+
   if (view === 'register') {
     loginContainer.classList.add('hidden');
     loginContainer.style.display = 'none';
@@ -24,7 +34,7 @@ function toggleAuthView(view) {
 
 async function registrarNuevoUsuario(event) {
   event.preventDefault();
-  
+
   const nombre = document.getElementById('reg-nombre').value;
   const email = document.getElementById('reg-email').value;
   const password = document.getElementById('reg-password').value;
@@ -68,7 +78,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
 
     if (res.ok) {
       localStorage.setItem('jwt_token', data.token);
-      
+
       const rol = data.rol || (data.usuario && data.usuario.rol) || 'propietario';
       localStorage.setItem('user_role', rol.toLowerCase());
 
@@ -81,6 +91,8 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
       const userEmail = email.toLowerCase();
       localStorage.setItem('user_email', userEmail);
 
+      loadedSections.clear();
+      allVisitas = [];
       showDashboard();
     } else {
       document.getElementById('login-error').innerText = data.mensaje || 'Error al ingresar';
@@ -109,7 +121,7 @@ function showHomePortal() {
   if (portal) portal.classList.remove('hidden');
 }
 
-function showSection(section) {
+function showSection(section, forceRefresh = false) {
   const sidebar = document.getElementById('main-sidebar');
   if (sidebar) {
     sidebar.classList.remove('hidden');
@@ -120,16 +132,34 @@ function showSection(section) {
   const target = document.getElementById(`sec-${section}`);
   if (target) target.classList.remove('hidden');
 
+  const alreadyLoaded = loadedSections.has(section);
+
   if (section === 'habitaciones') {
-    loadRooms();
+    if (!alreadyLoaded || forceRefresh) {
+      loadRooms();
+    } else {
+      renderRoomsTable(allRooms);
+    }
   } else if (section === 'clientes') {
-    loadUsers();
+    if (!alreadyLoaded || forceRefresh) {
+      loadUsers();
+    }
   } else if (section === 'reservas') {
-    loadHistorialReservas();
+    if (!alreadyLoaded || forceRefresh) {
+      loadHistorialReservas();
+    }
   } else if (section === 'inventario') {
-    cargarInventario();
+    if (!alreadyLoaded || forceRefresh) {
+      cargarInventario();
+    }
   } else if (section === 'visitas') {
-    renderTablaVisitas();
+    if (!alreadyLoaded || forceRefresh) {
+      cargarVisitasDesdeServidor();
+    } else {
+      renderTablaVisitas();
+    }
+  } else if (section === 'reportes') {
+    cargarReportesDashboard();
   }
 }
 
@@ -177,6 +207,7 @@ async function loadUsers() {
     document.getElementById('profile-nombre').value = localStorage.getItem('user_name') || '';
     document.getElementById('profile-email').value = localStorage.getItem('user_email') || '';
     document.getElementById('profile-rol').value = (role === 'propietario' ? '🏠 Propietario' : '🛎️ Recepcionista');
+    loadedSections.add('clientes');
     return;
   }
 
@@ -195,6 +226,7 @@ async function loadUsers() {
     if (res.ok) {
       const data = await res.json();
       allUsers = Array.isArray(data) ? data : (data.usuarios || data.data || []);
+      loadedSections.add('clientes');
       renderUsersTable(allUsers);
     }
   } catch (err) {
@@ -204,14 +236,14 @@ async function loadUsers() {
 
 function renderUsersTable(users) {
   const tbody = document.getElementById('users-list');
-  tbody.innerHTML = '';
+  if (!tbody) return;
 
   if (users.length === 0) {
     tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 20px; color: #666;">No hay otros usuarios registrados.</td></tr>`;
     return;
   }
 
-  users.forEach(usr => {
+  tbody.innerHTML = users.map(usr => {
     const uId = usr.id || usr._id;
     const uNombre = usr.nombre || usr.name || 'Sin nombre';
     const uEmail = usr.email || 'Sin correo';
@@ -224,7 +256,7 @@ function renderUsersTable(users) {
       rolBadge = '<span style="background:#17a2b8; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🛎️ Recepcionista</span>';
     }
 
-    tbody.innerHTML += `
+    return `
       <tr>
         <td><strong>${uNombre}</strong></td>
         <td>${uEmail}</td>
@@ -235,11 +267,11 @@ function renderUsersTable(users) {
         </td>
       </tr>
     `;
-  });
+  }).join('');
 }
 
-function filtrarUsuarios() {
-  const texto = document.getElementById('search-users-input').value.toLowerCase();
+const filtrarUsuarios = debounce(() => {
+  const texto = (document.getElementById('search-users-input')?.value || '').toLowerCase();
   const filtered = allUsers.filter(u => {
     const nombre = (u.nombre || '').toLowerCase();
     const email = (u.email || '').toLowerCase();
@@ -247,7 +279,7 @@ function filtrarUsuarios() {
     return nombre.includes(texto) || email.includes(texto) || rol.includes(texto);
   });
   renderUsersTable(filtered);
-}
+}, 200);
 
 function openCreateUserModal() {
   const form = document.getElementById('create-user-form');
@@ -411,6 +443,7 @@ async function loadRooms() {
     }
 
     allRooms = rooms;
+    loadedSections.add('habitaciones');
     renderRoomsTable(allRooms);
     updateKPIs(allRooms);
   } catch (err) {
@@ -420,7 +453,7 @@ async function loadRooms() {
 
 function renderRoomsTable(rooms) {
   const tbody = document.getElementById('rooms-list');
-  tbody.innerHTML = '';
+  if (!tbody) return;
 
   const role = localStorage.getItem('user_role') || 'propietario';
   const isAdmin = role === 'admin' || role === 'administrador';
@@ -431,24 +464,24 @@ function renderRoomsTable(rooms) {
     return;
   }
 
-  rooms.forEach(room => {
+  tbody.innerHTML = rooms.map(room => {
     const estado = room.estado || room.status || 'Disponible';
     const estadoLower = estado.toLowerCase();
     const roomId = room.id || room._id;
     const numeroApto = room.numero || room.room_number || '';
     const tipoApto = room.tipo || room.type || '';
     const precioApto = room.precio_noche || room.precio || room.price || 0;
-    
+
     const nombresP = room.nombres_propietario || '';
     const apellidosP = room.apellidos_propietario || '';
     const emailP = room.email_propietario || '';
     const celularP = room.celular_propietario || '';
-    
+
     const nombreCompleto = nombresP ? `${nombresP} ${apellidosP}` : 'Administración';
     const contactoP = celularP || emailP || 'N/A';
 
     const huespedInfo = room.proximo_huesped ? `<br><small style="color:#007bff; font-weight:bold;">👤 Titular: ${room.proximo_huesped}</small>` : '';
-    
+
     let fechasInfo = '';
     if (room.fecha_ingreso || room.fecha_inicio) {
       const fInicio = room.fecha_ingreso || room.fecha_inicio;
@@ -461,11 +494,9 @@ function renderRoomsTable(rooms) {
     if (!isPropietario) {
       if (estadoLower === 'disponible') {
         actionButtons += `<button class="btn-checkin" onclick="realizarCheckIn(${roomId})">Check-In Directo</button> `;
-      } 
-      else if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) {
+      } else if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) {
         actionButtons += `<button onclick="confirmarIngresoHuesped(${roomId})" style="background:#28a745; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; margin-right:4px;">✅ Aprobar Check-In</button> `;
-      } 
-      else if (estadoLower === 'ocupada') {
+      } else if (estadoLower === 'ocupada') {
         actionButtons += `<button class="btn-checkout" onclick="realizarCheckOut(${roomId})">Check-Out</button> `;
       }
     } else {
@@ -483,11 +514,11 @@ function renderRoomsTable(rooms) {
       actionButtons += `<button onclick="eliminarHabitacion(${roomId}, '${numeroApto}')" style="background:#dc3545; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #fff; font-weight: bold;">Eliminar</button>`;
     }
 
-    let badgeColor = '#28a745'; 
-    if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) badgeColor = '#17a2b8'; 
-    if (estadoLower === 'ocupada') badgeColor = '#e0a800'; 
+    let badgeColor = '#28a745';
+    if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) badgeColor = '#17a2b8';
+    if (estadoLower === 'ocupada') badgeColor = '#e0a800';
 
-    tbody.innerHTML += `
+    return `
       <tr>
         <td class="admin-only" style="text-align: center;"><input type="checkbox" class="room-checkbox" value="${roomId}" data-numero="${numeroApto}"></td>
         <td><strong>${numeroApto}</strong></td>
@@ -502,7 +533,7 @@ function renderRoomsTable(rooms) {
         <td>${actionButtons}</td>
       </tr>
     `;
-  });
+  }).join('');
 
   applyRolePermissions();
 }
@@ -528,9 +559,9 @@ async function enviarAvisoCheckIn(event) {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
-      body: JSON.stringify({ 
-        estado: 'Reservado / Por llegar', 
-        proximo_huesped: huesped, 
+      body: JSON.stringify({
+        estado: 'Reservado / Por llegar',
+        proximo_huesped: huesped,
         fecha_ingreso: fechaInicio,
         fecha_salida: fechaFin
       })
@@ -562,7 +593,7 @@ async function cancelarPreReserva(id, numeroApto) {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
-      body: JSON.stringify({ 
+      body: JSON.stringify({
         estado: 'Disponible',
         proximo_huesped: null,
         fecha_ingreso: null,
@@ -643,7 +674,7 @@ function procesarEscaneoCedula(textoRaw, target) {
       nom1 = match[4];
       nom2 = match[5] || '';
       gn = match[6];
-      
+
       const rawFdn = match[7];
       if (rawFdn && rawFdn.length === 8) {
         fdn = `${rawFdn.substring(6, 8)}/${rawFdn.substring(4, 6)}/${rawFdn.substring(0, 4)}`;
@@ -684,11 +715,10 @@ async function obtenerManillasDisponibles() {
     });
     if (res.ok) {
       const data = await res.json();
-      const libres = data
+      return data
         .filter(m => (m.estado || 'libre').toLowerCase() === 'libre')
         .map(m => m.codigo_manilla)
         .sort((a, b) => parseInt(a) - parseInt(b));
-      return libres;
     }
   } catch (err) {
     console.error('Error al consultar manillas libres:', err);
@@ -741,7 +771,7 @@ async function agregarFilaAcompanante(nom1 = '', nom2 = '', ap1 = '', ap2 = '', 
     <input type="text" class="acomp-ciudad" value="${ciudad}" placeholder="Ciudad" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
     <input type="text" class="acomp-manilla" value="${manilla}" placeholder="Manilla" required style="padding: 5px; border: 1px solid #007bff; border-radius: 3px; font-size: 11px; font-weight: bold; color: #007bff;">
     <input type="text" class="acomp-tel" value="${tel}" placeholder="Teléfono" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    
+
     <input type="hidden" class="acomp-foto-input" value="">
     <button type="button" id="btn-foto-${idFila}" onclick="abrirModalCamara('acomp', '${idFila}')" style="background:#17a2b8; color:white; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-size:10px; font-weight:bold;" title="Tomar foto">📷</button>
 
@@ -758,7 +788,7 @@ async function abrirModalRecepcionCheckIn(roomId, huespedPreReserva = '', fIngre
   };
 
   setVal('checkin-op-room-id', roomId);
-  
+
   const partesNom = (huespedPreReserva || '').trim().split(' ');
   setVal('checkin-op-nombre1', partesNom[0] || '');
   setVal('checkin-op-nombre2', partesNom[1] || '');
@@ -779,7 +809,7 @@ async function abrirModalRecepcionCheckIn(roomId, huespedPreReserva = '', fIngre
   setVal('checkin-op-placa', '');
   setVal('checkin-op-obs', '');
   setVal('checkin-op-foto-input', '');
-  
+
   const btnFotoTitular = document.getElementById('btn-foto-titular');
   if (btnFotoTitular) {
     btnFotoTitular.innerText = '📷';
@@ -836,12 +866,12 @@ async function guardarCheckInOficial(event) {
 
   const token = localStorage.getItem('jwt_token');
   const habitacion_id = getVal('checkin-op-room-id');
-  
+
   const nom1 = getVal('checkin-op-nombre1');
   const nom2 = getVal('checkin-op-nombre2');
   const ap1 = getVal('checkin-op-apellido1');
   const ap2 = getVal('checkin-op-apellido2');
-  
+
   const nombreCompleto = `${nom1} ${nom2} ${ap1} ${ap2}`.replace(/\s+/g, ' ').trim();
   const tipo_documento_titular = getVal('checkin-op-tipo-doc') || 'CC';
   const documento = getVal('checkin-op-documento');
@@ -860,20 +890,20 @@ async function guardarCheckInOficial(event) {
   const acompanantes = [];
 
   filasAcompanantes.forEach(fila => {
-    const aTipoDoc = fila.querySelector('.acomp-tipo-doc') ? fila.querySelector('.acomp-tipo-doc').value : 'CC';
-    const aDoc = fila.querySelector('.acomp-doc') ? fila.querySelector('.acomp-doc').value : '';
-    const aManilla = fila.querySelector('.acomp-manilla') ? fila.querySelector('.acomp-manilla').value : '';
-    const aPais = fila.querySelector('.acomp-pais') ? fila.querySelector('.acomp-pais').value : 'COLOMBIA';
-    const aCiudad = fila.querySelector('.acomp-ciudad') ? fila.querySelector('.acomp-ciudad').value : '';
-    const aNom1 = fila.querySelector('.acomp-nombre1') ? fila.querySelector('.acomp-nombre1').value : '';
-    const aNom2 = fila.querySelector('.acomp-nombre2') ? fila.querySelector('.acomp-nombre2').value : '';
-    const aAp1 = fila.querySelector('.acomp-apellido1') ? fila.querySelector('.acomp-apellido1').value : '';
-    const aAp2 = fila.querySelector('.acomp-apellido2') ? fila.querySelector('.acomp-apellido2').value : '';
-    const aGn = fila.querySelector('.acomp-gn') ? fila.querySelector('.acomp-gn').value : '';
-    const aFdn = fila.querySelector('.acomp-fdn') ? fila.querySelector('.acomp-fdn').value : '';
-    const aRh = fila.querySelector('.acomp-rh') ? fila.querySelector('.acomp-rh').value : '';
-    const aTel = fila.querySelector('.acomp-tel') ? fila.querySelector('.acomp-tel').value : '';
-    const aFoto = fila.querySelector('.acomp-foto-input') ? fila.querySelector('.acomp-foto-input').value : '';
+    const aTipoDoc = fila.querySelector('.acomp-tipo-doc')?.value || 'CC';
+    const aDoc = fila.querySelector('.acomp-doc')?.value || '';
+    const aManilla = fila.querySelector('.acomp-manilla')?.value || '';
+    const aPais = fila.querySelector('.acomp-pais')?.value || 'COLOMBIA';
+    const aCiudad = fila.querySelector('.acomp-ciudad')?.value || '';
+    const aNom1 = fila.querySelector('.acomp-nombre1')?.value || '';
+    const aNom2 = fila.querySelector('.acomp-nombre2')?.value || '';
+    const aAp1 = fila.querySelector('.acomp-apellido1')?.value || '';
+    const aAp2 = fila.querySelector('.acomp-apellido2')?.value || '';
+    const aGn = fila.querySelector('.acomp-gn')?.value || '';
+    const aFdn = fila.querySelector('.acomp-fdn')?.value || '';
+    const aRh = fila.querySelector('.acomp-rh')?.value || '';
+    const aTel = fila.querySelector('.acomp-tel')?.value || '';
+    const aFoto = fila.querySelector('.acomp-foto-input')?.value || '';
 
     const aNombresComp = `${aNom1} ${aNom2}`.trim();
     const aApellidosComp = `${aAp1} ${aAp2}`.trim();
@@ -901,8 +931,6 @@ async function guardarCheckInOficial(event) {
   });
 
   try {
-    let cliente_id = null;
-
     const resCliente = await fetch(`${API_URL}/clientes`, {
       method: 'POST',
       headers: {
@@ -913,10 +941,11 @@ async function guardarCheckInOficial(event) {
     });
 
     const dataCliente = await resCliente.json().catch(() => ({}));
+    let cliente_id = null;
 
     if (resCliente.ok) {
-      cliente_id = dataCliente.id || 
-                   (dataCliente.cliente && dataCliente.cliente.id) || 
+      cliente_id = dataCliente.id ||
+                   (dataCliente.cliente && dataCliente.cliente.id) ||
                    (dataCliente.data && dataCliente.data.id);
     } else {
       alert('Error al procesar el cliente: ' + (dataCliente.error || dataCliente.mensaje || 'Error desconocido'));
@@ -963,7 +992,7 @@ async function guardarCheckInOficial(event) {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
-      body: JSON.stringify({ 
+      body: JSON.stringify({
         estado: 'Ocupada',
         proximo_huesped: null,
         fecha_ingreso: null,
@@ -985,13 +1014,13 @@ async function abrirModalGestionAcompanantes(reservaId, numeroApto) {
   document.getElementById('acomp-reserva-id').value = reservaId;
   document.getElementById('acomp-modal-title').innerText = `👥 Gestión de Acompañantes & Manillas - Apto ${numeroApto}`;
   document.getElementById('form-nuevo-acompanante').reset();
-  
+
   const elPais = document.getElementById('add-acomp-pais');
   if (elPais) elPais.value = 'COLOMBIA';
-  
+
   const elFoto = document.getElementById('add-acomp-foto-input');
   if (elFoto) elFoto.value = '';
-  
+
   const btnFotoAdd = document.getElementById('btn-foto-nuevo-acomp');
   if (btnFotoAdd) {
     btnFotoAdd.innerText = '📷 Tomar Foto';
@@ -1033,20 +1062,18 @@ async function cargarOcupantesActuales(reservaId) {
 
     if (res.ok) {
       const ocupantes = await res.json();
-      tbody.innerHTML = '';
 
       if (!ocupantes || ocupantes.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #666;">No hay acompañantes adicionales registrados.</td></tr>';
         return;
       }
 
-      ocupantes.forEach(o => {
-        // Miniatura interactiva para ver la foto en grande al hacer clic
-        const fotoMini = o.foto 
-          ? `<img src="${o.foto}" onclick="verFotoCompleta('${o.foto}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #007bff; cursor:pointer;" title="Clic para ampliar foto">` 
+      tbody.innerHTML = ocupantes.map(o => {
+        const fotoMini = o.foto
+          ? `<img src="${o.foto}" onclick="verFotoCompleta('${o.foto}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #007bff; cursor:pointer;" title="Clic para ampliar foto">`
           : '<span style="color:#999; font-size:11px;">Sin foto</span>';
 
-        tbody.innerHTML += `
+        return `
           <tr>
             <td><strong>${o.tipo_documento || 'CC'} ${o.documento || 'N/A'}</strong></td>
             <td><strong style="color: #007bff;">📿 #${o.codigo_manilla || o.manilla || 'N/A'}</strong></td>
@@ -1056,7 +1083,7 @@ async function cargarOcupantesActuales(reservaId) {
             <td>${fotoMini}</td>
           </tr>
         `;
-      });
+      }).join('');
     } else {
       tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">No se pudo cargar la lista de acompañantes.</td></tr>';
     }
@@ -1076,15 +1103,24 @@ async function guardarNuevoAcompananteExistente(event) {
     return el ? el.value : '';
   };
 
+  const nom1 = getVal('add-acomp-nombre1').trim();
+  const nom2 = getVal('add-acomp-nombre2').trim();
+  const ap1 = getVal('add-acomp-apellido1').trim();
+  const ap2 = getVal('add-acomp-apellido2').trim();
+
   const payload = {
     tipo_documento: getVal('add-acomp-tipo-doc') || 'CC',
-    nombres: getVal('add-acomp-nombres'),
-    apellidos: getVal('add-acomp-apellidos'),
-    documento: getVal('add-acomp-doc'),
-    manilla: getVal('add-acomp-manilla'),
+    primer_nombre: nom1,
+    segundo_nombre: nom2 || null,
+    primer_apellido: ap1,
+    segundo_apellido: ap2 || null,
+    nombres: `${nom1} ${nom2}`.trim(),
+    apellidos: `${ap1} ${ap2}`.trim(),
+    documento: getVal('add-acomp-doc').trim(),
+    manilla: getVal('add-acomp-manilla').trim(),
     edad: getVal('add-acomp-edad'),
     pais: getVal('add-acomp-pais') || 'COLOMBIA',
-    ciudad: getVal('add-acomp-ciudad'),
+    ciudad: getVal('add-acomp-ciudad').trim(),
     foto: getVal('add-acomp-foto-input')
   };
 
@@ -1101,19 +1137,19 @@ async function guardarNuevoAcompananteExistente(event) {
     if (res.ok) {
       alert('¡Acompañante agregado y manilla asignada con éxito!');
       document.getElementById('form-nuevo-acompanante').reset();
-      
+
       const elPais = document.getElementById('add-acomp-pais');
       if (elPais) elPais.value = 'COLOMBIA';
-      
+
       const elFoto = document.getElementById('add-acomp-foto-input');
       if (elFoto) elFoto.value = '';
-      
+
       await cargarOcupantesActuales(reserva_id);
       const libres = await obtenerManillasDisponibles();
-      
+
       const elManilla = document.getElementById('add-acomp-manilla');
       if (elManilla) elManilla.value = libres[0] || '';
-      
+
       loadHistorialReservas();
     } else {
       const errData = await res.json();
@@ -1179,7 +1215,10 @@ function abrirModalCamara(tipo, idFila = '') {
   document.getElementById('btn-ejecutar-captura').onclick = capturarFotoReal;
   document.getElementById('btn-cerrar-camara').onclick = cerrarModalCamara;
 
-  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+  navigator.mediaDevices.getUserMedia({
+    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+    audio: false
+  })
     .then(stream => {
       mediaStream = stream;
       if (currentVideoElement) {
@@ -1198,12 +1237,20 @@ function capturarFotoReal() {
     return;
   }
 
-  const context = currentCanvasElement.getContext('2d');
-  currentCanvasElement.width = currentVideoElement.videoWidth || 320;
-  currentCanvasElement.height = currentVideoElement.videoHeight || 240;
-  context.drawImage(currentVideoElement, 0, 0, currentCanvasElement.width, currentCanvasElement.height);
+  const rawW = currentVideoElement.videoWidth || 640;
+  const rawH = currentVideoElement.videoHeight || 480;
+  const maxW = 640;
+  const scale = rawW > maxW ? maxW / rawW : 1;
 
-  const dataURL = currentCanvasElement.toDataURL('image/jpeg', 0.8);
+  const targetW = Math.round(rawW * scale);
+  const targetH = Math.round(rawH * scale);
+
+  const context = currentCanvasElement.getContext('2d');
+  currentCanvasElement.width = targetW;
+  currentCanvasElement.height = targetH;
+  context.drawImage(currentVideoElement, 0, 0, targetW, targetH);
+
+  const dataURL = currentCanvasElement.toDataURL('image/jpeg', 0.65);
   activePhotoInputTarget.value = dataURL;
 
   if (activePhotoButtonTarget) {
@@ -1237,17 +1284,18 @@ async function cargarSelectHabitaciones() {
     const res = await fetch(`${API_URL}/habitaciones`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
-    
+
     if (res.ok) {
       const data = await res.json();
       const rooms = Array.isArray(data) ? data : (data.habitaciones || data.data || []);
-      
-      select.innerHTML = '<option value="">Seleccione un apartamento...</option>';
-      rooms.forEach(r => {
-        const rId = r.id || r._id;
-        const rNum = r.numero || r.room_number || 'S/N';
-        select.innerHTML += `<option value="${rId}">Apto ${rNum}</option>`;
-      });
+
+      select.innerHTML = ['<option value="">Seleccione un apartamento...</option>'].concat(
+        rooms.map(r => {
+          const rId = r.id || r._id;
+          const rNum = r.numero || r.room_number || 'S/N';
+          return `<option value="${rId}">Apto ${rNum}</option>`;
+        })
+      ).join('');
     }
   } catch (err) {
     console.error('Error al cargar habitaciones:', err);
@@ -1326,9 +1374,12 @@ async function registrarManillasMasivas(event) {
 }
 
 async function cargarInventario() {
-  cargarBoletas();
-  cargarManillas();
-  cargarSelectHabitaciones();
+  loadedSections.add('inventario');
+  await Promise.all([
+    cargarBoletas(),
+    cargarManillas(),
+    cargarSelectHabitaciones()
+  ]);
 }
 
 async function cargarBoletas() {
@@ -1343,28 +1394,27 @@ async function cargarBoletas() {
 
     if (res.ok) {
       const data = await res.json();
-      tbody.innerHTML = '';
 
       if (data.length === 0) {
         tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #666; padding: 15px;">No hay boletas registradas.</td></tr>`;
         return;
       }
 
-      data.forEach(b => {
-        const estadoBadge = b.usada 
+      tbody.innerHTML = data.map(b => {
+        const estadoBadge = b.usada
           ? '<span style="background:#dc3545; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Usada</span>'
           : '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Disponible</span>';
-        
+
         const habitacionTexto = b.numero_habitacion ? `Apto ${b.numero_habitacion}` : `ID: ${b.habitacion_id}`;
 
-        tbody.innerHTML += `
+        return `
           <tr>
             <td><strong>${b.numero_boleta}</strong></td>
             <td>${habitacionTexto}</td>
             <td>${estadoBadge}</td>
           </tr>
         `;
-      });
+      }).join('');
     }
   } catch (err) {
     console.error('Error al cargar boletas:', err);
@@ -1383,28 +1433,27 @@ async function cargarManillas() {
 
     if (res.ok) {
       const data = await res.json();
-      tbody.innerHTML = '';
 
       if (data.length === 0) {
         tbody.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #666; padding: 15px;">No hay manillas registradas.</td></tr>`;
         return;
       }
 
-      data.forEach(m => {
+      tbody.innerHTML = data.map(m => {
         const estadoLower = (m.estado || 'libre').toLowerCase();
         let estadoBadge = '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Libre</span>';
-        
+
         if (estadoLower === 'asignada' || estadoLower === 'ocupada') {
           estadoBadge = '<span style="background:#17a2b8; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Asignada</span>';
         }
 
-        tbody.innerHTML += `
+        return `
           <tr>
             <td><strong>${m.codigo_manilla}</strong></td>
             <td>${estadoBadge}</td>
           </tr>
         `;
-      });
+      }).join('');
     }
   } catch (err) {
     console.error('Error al cargar manillas:', err);
@@ -1583,7 +1632,8 @@ async function loadHistorialReservas() {
 
     if (res.ok) {
       const data = await res.json();
-      let reservas = Array.isArray(data) ? data : (data.data || data.reservas || []);
+      const reservas = Array.isArray(data) ? data : (data.data || data.reservas || []);
+      loadedSections.add('reservas');
       renderTablaHistorial(reservas);
     }
   } catch (err) {
@@ -1595,17 +1645,15 @@ function renderTablaHistorial(lista) {
   const tbody = document.getElementById('historial-list');
   if (!tbody) return;
 
-  tbody.innerHTML = '';
-
   if (lista.length === 0) {
     tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: #666;">No hay reservas registradas en el sistema.</td></tr>`;
     return;
   }
 
-  lista.forEach(item => {
+  tbody.innerHTML = lista.map(item => {
     const estado = (item.estado || 'pendiente').toLowerCase();
     let estadoBadge = '<span style="background:#17a2b8; color:white; padding:4px 8px; border-radius:12px; font-weight:bold; font-size:12px;">Pendiente</span>';
-    
+
     if (estado === 'ocupada' || estado === 'confirmada') {
       estadoBadge = '<span style="background:#28a745; color:white; padding:4px 8px; border-radius:12px; font-weight:bold; font-size:12px;">Ocupada</span>';
     }
@@ -1615,7 +1663,7 @@ function renderTablaHistorial(lista) {
     const fechaEntrada = item.fecha_entrada ? item.fecha_entrada.split('T')[0] : 'N/A';
     const fechaSalida = item.fecha_salida ? item.fecha_salida.split('T')[0] : 'N/A';
 
-    tbody.innerHTML += `
+    return `
       <tr>
         <td><strong>Apto ${numeroHabitacion}</strong></td>
         <td>${cliente}</td>
@@ -1633,7 +1681,7 @@ function renderTablaHistorial(lista) {
         </td>
       </tr>
     `;
-  });
+  }).join('');
 }
 
 async function descargarComprobantePDF(reservaId) {
@@ -1687,9 +1735,9 @@ function updateKPIs(rooms) {
   document.getElementById('kpi-ocupadas').innerText = ocupadas;
 }
 
-function filtrarHabitaciones() {
-  const texto = document.getElementById('search-input').value.toLowerCase();
-  const estadoFiltro = document.getElementById('filter-status').value;
+const filtrarHabitaciones = debounce(() => {
+  const texto = (document.getElementById('search-input')?.value || '').toLowerCase();
+  const estadoFiltro = document.getElementById('filter-status')?.value || 'todos';
 
   const filtered = allRooms.filter(room => {
     const numero = (room.numero || room.room_number || '').toLowerCase();
@@ -1704,7 +1752,7 @@ function filtrarHabitaciones() {
   });
 
   renderRoomsTable(filtered);
-}
+}, 200);
 
 function logout() {
   localStorage.removeItem('jwt_token');
@@ -1756,13 +1804,8 @@ async function actualizarSelectsApartamentosVisitas() {
 
   selects.forEach(select => {
     if (!select) return;
-    select.innerHTML = '<option value="">Seleccione apartamento...</option>';
-    nombres.forEach(nombre => {
-      const opt = document.createElement('option');
-      opt.value = nombre;
-      opt.textContent = nombre;
-      select.appendChild(opt);
-    });
+    select.innerHTML = '<option value="">Seleccione apartamento...</option>' +
+      nombres.map(nombre => `<option value="${nombre}">${nombre}</option>`).join('');
   });
 }
 
@@ -1830,16 +1873,16 @@ function cerrarModalVisitante() {
 
 function procesarEscaneoCedulaPersonal(rawText, prefijo) {
   if (!rawText || rawText.length < 20) return;
-  
+
   const limpiarTexto = (txt) => (txt || '').replace(/[^\w\sÁÉÍÓÚáéíóúÑñ]/gi, '').trim();
-  let partes = rawText.split(/[\s\n\r]+/).filter(p => p.length > 0);
+  const partes = rawText.split(/[\s\n\r]+/).filter(p => p.length > 0);
 
   if (partes.length >= 4) {
     const apellido1 = limpiarTexto(partes[0]);
     const apellido2 = limpiarTexto(partes[1]);
     const nombre1 = limpiarTexto(partes[2]);
     const nombre2 = limpiarTexto(partes[3]);
-    let docNum = partes.find(p => /^\d{6,12}$/.test(p)) || partes[partes.length - 1];
+    const docNum = partes.find(p => /^\d{6,12}$/.test(p)) || partes[partes.length - 1];
 
     const inputDoc = document.getElementById(`${prefijo}-doc`);
     const inputA1 = document.getElementById(`${prefijo}-apellido1`);
@@ -1873,7 +1916,7 @@ async function guardarRegistroEmpleado(event) {
   const apellido2 = document.getElementById('emp-apellido2').value.trim();
   const nombre1 = document.getElementById('emp-nombre1').value.trim();
   const nombre2 = document.getElementById('emp-nombre2').value.trim();
-  
+
   const nombreCompleto = `${nombre1} ${nombre2 ? nombre2 + ' ' : ''}${apellido1} ${apellido2 ? apellido2 : ''}`.trim();
 
   const nuevoRegistro = {
@@ -1904,7 +1947,7 @@ async function guardarRegistroEmpleado(event) {
 
     if (res.ok) {
       cerrarModalEmpleado();
-      renderTablaVisitas();
+      await cargarVisitasDesdeServidor();
       alert('¡Entrada de personal registrada con éxito en la base de datos!');
     } else {
       const data = await res.json();
@@ -1924,7 +1967,7 @@ async function guardarRegistroVisitante(event) {
   const apellido2 = document.getElementById('vis-apellido2').value.trim();
   const nombre1 = document.getElementById('vis-nombre1').value.trim();
   const nombre2 = document.getElementById('vis-nombre2').value.trim();
-  
+
   const nombreCompleto = `${nombre1} ${nombre2 ? nombre2 + ' ' : ''}${apellido1} ${apellido2 ? apellido2 : ''}`.trim();
 
   const nuevoRegistro = {
@@ -1955,7 +1998,7 @@ async function guardarRegistroVisitante(event) {
 
     if (res.ok) {
       cerrarModalVisitante();
-      renderTablaVisitas();
+      await cargarVisitasDesdeServidor();
       if (autorizacion === 'Autorizado') {
         alert('¡Visitante registrado con éxito!');
       } else if (autorizacion === 'Pendiente') {
@@ -1972,7 +2015,7 @@ async function guardarRegistroVisitante(event) {
   }
 }
 
-async function renderTablaVisitas() {
+async function cargarVisitasDesdeServidor() {
   const token = localStorage.getItem('jwt_token');
   const tbody = document.getElementById('tabla-visitas-personal');
   if (!tbody) return;
@@ -1985,101 +2028,112 @@ async function renderTablaVisitas() {
     });
 
     if (res.ok) {
-      let datos = await res.json();
-      tbody.innerHTML = '';
-
-      if (!datos || datos.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #666;">No hay registros activos de visitas o personal.</td></tr>`;
-        return;
-      }
-
-      if (pestanaVisitasActiva === 'empleado') {
-        datos = datos.filter(item => item.tipo === 'empleado');
-      } else if (pestanaVisitasActiva === 'visitante') {
-        datos = datos.filter(item => item.tipo === 'visitante');
-      }
-
-      const textoBusqueda = (document.getElementById('search-visitas-input') ? document.getElementById('search-visitas-input').value : '').toLowerCase();
-      if (textoBusqueda) {
-        datos = datos.filter(item => {
-          const nom = (item.nombre || '').toLowerCase();
-          const doc = (item.documento || '').toLowerCase();
-          const apt = (item.apartamento || '').toLowerCase();
-          return nom.includes(textoBusqueda) || doc.includes(textoBusqueda) || apt.includes(textoBusqueda);
-        });
-      }
-
-      if (datos.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #666;">No se encontraron registros con los filtros actuales.</td></tr>`;
-        return;
-      }
-
-      const e = escaparHtmlVisitas;
-
-      datos.forEach(item => {
-        const tipoBadge = item.tipo === 'empleado'
-          ? '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">👷 Empleado / Mantenimiento</span>'
-          : '<span style="background:#007bff; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🚪 Visitante</span>';
-
-        let detalleBadge = '';
-        if (item.tipo === 'empleado') {
-          detalleBadge = `<strong style="color: #333;">${e(item.rol)}</strong><br><small style="color:#666;">${e(item.detalles)}</small>`;
-        } else {
-          const authEstado = item.autorizacion || 'Autorizado';
-          let colorAuth = '#28a745';
-          if (authEstado === 'Pendiente') colorAuth = '#ffc107';
-          if (authEstado === 'Rechazado') colorAuth = '#dc3545';
-          detalleBadge = `<span style="background:${colorAuth}; color:white; padding:3px 8px; border-radius:10px; font-size:11px; font-weight:bold;">${e(authEstado)}</span>`;
-        }
-
-        let colorEstado = '#28a745';
-        let textoEstado = item.estado || 'En Torre';
-        if (textoEstado === 'Esperando autorización' || item.autorizacion === 'Pendiente') colorEstado = '#e0a800';
-        if (textoEstado === 'Acceso denegado' || item.autorizacion === 'Rechazado') colorEstado = '#dc3545';
-        if (textoEstado === 'Retirado') colorEstado = '#666';
-
-        let accionBtn = '<span style="color: #666; font-size: 11px;">—</span>';
-        if (textoEstado === 'En Torre') {
-          accionBtn = `<button onclick="marcarSalidaVisita(${item.id})" style="background:#dc3545; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">🚪 Registrar Salida</button>`;
-        } else if (item.autorizacion === 'Pendiente') {
-          accionBtn = `
-            <button onclick="resolverAutorizacionVisita(${item.id}, 'Autorizado')" style="background:#28a745; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px; margin-right:4px;">✅ Autorizar</button>
-            <button onclick="resolverAutorizacionVisita(${item.id}, 'Rechazado')" style="background:#6c757d; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">⛔ Denegar</button>`;
-        } else if (textoEstado === 'Retirado') {
-          accionBtn = '<span style="color: #666; font-size: 11px;">Salida registrada</span>';
-        }
-
-        const horaEntradaFmt = item.hora_entrada ? new Date(item.hora_entrada).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
-        const fechaFmt = item.creado_en ? item.creado_en.split('T')[0] : '';
-
-const fotoMini = item.foto 
-  ? `<img src="${item.foto}" onclick="verFotoCompleta('${item.foto}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #28a745; cursor:pointer;" title="Clic para ampliar foto">` 
-  : '<span style="color:#999; font-size:11px;">Sin foto</span>';
-
-        tbody.innerHTML += `
-          <tr>
-            <td>${tipoBadge}</td>
-            <td><strong>${e(item.apartamento)}</strong></td>
-            <td>
-              <div style="display: flex; align-items: center; gap: 8px;">
-                ${fotoMini}
-                <div>
-                  <strong>${e(item.nombre)}</strong><br><small style="color:#666;">Doc: ${e(item.documento)}</small>
-                </div>
-              </div>
-            </td>
-            <td>${detalleBadge}</td>
-            <td><span style="color:${colorEstado}; font-weight:bold;">${e(textoEstado)}</span></td>
-            <td>⏰ ${e(horaEntradaFmt)}<br><small style="color:#666;">${e(fechaFmt)}</small></td>
-            <td>${accionBtn}</td>
-          </tr>
-        `;
-      });
+      const datos = await res.json();
+      allVisitas = Array.isArray(datos) ? datos : [];
+      loadedSections.add('visitas');
+      renderTablaVisitas();
+    } else {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: red;">No se pudieron cargar los registros.</td></tr>`;
     }
   } catch (err) {
     console.error('Error al cargar visitas:', err);
     tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: red;">Error al conectar con el servidor.</td></tr>`;
   }
+}
+
+function renderTablaVisitas() {
+  const tbody = document.getElementById('tabla-visitas-personal');
+  if (!tbody) return;
+
+  if (!allVisitas || allVisitas.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #666;">No hay registros activos de visitas o personal.</td></tr>`;
+    return;
+  }
+
+  let datos = allVisitas;
+
+  if (pestanaVisitasActiva === 'empleado') {
+    datos = datos.filter(item => item.tipo === 'empleado');
+  } else if (pestanaVisitasActiva === 'visitante') {
+    datos = datos.filter(item => item.tipo === 'visitante');
+  }
+
+  const textoBusqueda = (document.getElementById('search-visitas-input')?.value || '').toLowerCase();
+  if (textoBusqueda) {
+    datos = datos.filter(item => {
+      const nom = (item.nombre || '').toLowerCase();
+      const doc = (item.documento || '').toLowerCase();
+      const apt = (item.apartamento || '').toLowerCase();
+      return nom.includes(textoBusqueda) || doc.includes(textoBusqueda) || apt.includes(textoBusqueda);
+    });
+  }
+
+  if (datos.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #666;">No se encontraron registros con los filtros actuales.</td></tr>`;
+    return;
+  }
+
+  const e = escaparHtmlVisitas;
+
+  tbody.innerHTML = datos.map(item => {
+    const tipoBadge = item.tipo === 'empleado'
+      ? '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">👷 Empleado / Mantenimiento</span>'
+      : '<span style="background:#007bff; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🚪 Visitante</span>';
+
+    let detalleBadge = '';
+    if (item.tipo === 'empleado') {
+      detalleBadge = `<strong style="color: #333;">${e(item.rol)}</strong><br><small style="color:#666;">${e(item.detalles)}</small>`;
+    } else {
+      const authEstado = item.autorizacion || 'Autorizado';
+      let colorAuth = '#28a745';
+      if (authEstado === 'Pendiente') colorAuth = '#ffc107';
+      if (authEstado === 'Rechazado') colorAuth = '#dc3545';
+      detalleBadge = `<span style="background:${colorAuth}; color:white; padding:3px 8px; border-radius:10px; font-size:11px; font-weight:bold;">${e(authEstado)}</span>`;
+    }
+
+    let colorEstado = '#28a745';
+    let textoEstado = item.estado || 'En Torre';
+    if (textoEstado === 'Esperando autorización' || item.autorizacion === 'Pendiente') colorEstado = '#e0a800';
+    if (textoEstado === 'Acceso denegado' || item.autorizacion === 'Rechazado') colorEstado = '#dc3545';
+    if (textoEstado === 'Retirado') colorEstado = '#666';
+
+    let accionBtn = '<span style="color: #666; font-size: 11px;">—</span>';
+    if (textoEstado === 'En Torre') {
+      accionBtn = `<button onclick="marcarSalidaVisita(${item.id})" style="background:#dc3545; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">🚪 Registrar Salida</button>`;
+    } else if (item.autorizacion === 'Pendiente') {
+      accionBtn = `
+        <button onclick="resolverAutorizacionVisita(${item.id}, 'Autorizado')" style="background:#28a745; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px; margin-right:4px;">✅ Autorizar</button>
+        <button onclick="resolverAutorizacionVisita(${item.id}, 'Rechazado')" style="background:#6c757d; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">⛔ Denegar</button>`;
+    } else if (textoEstado === 'Retirado') {
+      accionBtn = '<span style="color: #666; font-size: 11px;">Salida registrada</span>';
+    }
+
+    const horaEntradaFmt = item.hora_entrada ? new Date(item.hora_entrada).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+    const fechaFmt = item.creado_en ? item.creado_en.split('T')[0] : '';
+
+    const fotoMini = item.foto
+      ? `<img src="${item.foto}" onclick="verFotoCompleta('${item.foto}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #28a745; cursor:pointer;" title="Clic para ampliar foto">`
+      : '<span style="color:#999; font-size:11px;">Sin foto</span>';
+
+    return `
+      <tr>
+        <td>${tipoBadge}</td>
+        <td><strong>${e(item.apartamento)}</strong></td>
+        <td>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            ${fotoMini}
+            <div>
+              <strong>${e(item.nombre)}</strong><br><small style="color:#666;">Doc: ${e(item.documento)}</small>
+            </div>
+          </div>
+        </td>
+        <td>${detalleBadge}</td>
+        <td><span style="color:${colorEstado}; font-weight:bold;">${e(textoEstado)}</span></td>
+        <td>⏰ ${e(horaEntradaFmt)}<br><small style="color:#666;">${e(fechaFmt)}</small></td>
+        <td>${accionBtn}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
 async function marcarSalidaVisita(id) {
@@ -2092,7 +2146,7 @@ async function marcarSalidaVisita(id) {
     });
 
     if (res.ok) {
-      renderTablaVisitas();
+      await cargarVisitasDesdeServidor();
     } else {
       alert('No se pudo registrar la salida.');
     }
@@ -2115,7 +2169,7 @@ async function resolverAutorizacionVisita(id, nuevoEstadoAuth) {
     });
 
     if (res.ok) {
-      renderTablaVisitas();
+      await cargarVisitasDesdeServidor();
     } else {
       alert('No se pudo actualizar la autorización.');
     }
@@ -2124,8 +2178,49 @@ async function resolverAutorizacionVisita(id, nuevoEstadoAuth) {
   }
 }
 
-function filtrarVisitasPersonal() {
+const filtrarVisitasPersonal = debounce(() => {
   renderTablaVisitas();
+}, 200);
+
+// --- REPORTES GERENCIALES ---
+
+async function cargarReportesDashboard() {
+  const token = localStorage.getItem('jwt_token');
+
+  try {
+    const res = await fetch(`${API_URL}/reportes`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+
+      const elOcupadas = document.getElementById('rep-kpi-ocupadas');
+      const elPaquetes = document.getElementById('rep-kpi-paquetes');
+      const elActivas = document.getElementById('rep-kpi-visitas-activas');
+      const elTotalVisitas = document.getElementById('rep-kpi-total-visitas');
+
+      if (elOcupadas) elOcupadas.innerText = data.reservasOcupadas || 0;
+      if (elPaquetes) elPaquetes.innerText = data.paquetesPendientes || 0;
+
+      let activas = 0;
+      let totalVisitas = 0;
+      if (Array.isArray(data.visitas)) {
+        data.visitas.forEach(v => {
+          const cant = parseInt(v.cantidad || v.count || 0);
+          totalVisitas += cant;
+          if ((v.estado || '').toLowerCase() === 'en torre') {
+            activas += cant;
+          }
+        });
+      }
+
+      if (elActivas) elActivas.innerText = activas;
+      if (elTotalVisitas) elTotalVisitas.innerText = totalVisitas;
+    }
+  } catch (err) {
+    console.error('Error al cargar reportes en la interfaz:', err);
+  }
 }
 
 // --- VISOR GLOBAL DE FOTOGRAFÍAS ---
