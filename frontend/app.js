@@ -1455,14 +1455,15 @@ async function registrarBoletasMasivas(event) {
     const res = await authFetch(`${API_URL}/inventario/boletas/masivo`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ habitacion_id, inicio, fin })
+      body: JSON.stringify({ habitacion_id, inicio, fin }),
+      cache: 'no-store'
     });
 
     const data = await res.json();
     if (res.ok) {
-      alert(`¡Se crearon exitosamente ${fin - inicio + 1} boletas de acceso!`);
+      alert(data.mensaje || `¡Se crearon exitosamente ${fin - inicio + 1} boletas de acceso!`);
       document.getElementById('form-boleta').reset();
-      cargarBoletas();
+      await cargarBoletas();
     } else {
       alert('Error: ' + (data.error || 'No se pudieron crear las boletas'));
     }
@@ -1487,20 +1488,110 @@ async function registrarManillasMasivas(event) {
     const res = await authFetch(`${API_URL}/inventario/manillas/masivo`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ inicio, fin })
+      body: JSON.stringify({ inicio, fin }),
+      cache: 'no-store'
     });
 
     const data = await res.json();
     if (res.ok) {
-      alert(`¡Se crearon exitosamente ${fin - inicio + 1} manillas en el inventario!`);
+      alert(data.mensaje || `¡Se crearon exitosamente ${fin - inicio + 1} manillas en el inventario!`);
       document.getElementById('form-manilla').reset();
-      cargarManillas();
+      await cargarManillas();
     } else {
       alert('Error: ' + (data.error || 'No se pudieron registrar las manillas'));
     }
   } catch (err) {
     if (err.message !== 'Sesión expirada') {
       alert('Error de conexión con el servidor.');
+    }
+  }
+}
+
+async function cargarInventario() {
+  loadedSections.add('inventario');
+  await Promise.all([
+    cargarBoletas(),
+    cargarManillas(),
+    cargarSelectHabitaciones()
+  ]);
+}
+
+async function cargarBoletas() {
+  const tbody = document.getElementById('lista-boletas');
+  if (!tbody) return;
+
+  try {
+    const res = await authFetch(`${API_URL}/inventario/boletas?_=${Date.now()}`, {
+      cache: 'no-store'
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+
+      if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #666; padding: 15px;">No hay boletas registradas.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = data.map(b => {
+        const estadoBadge = b.usada
+          ? '<span style="background:#dc3545; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Usada</span>'
+          : '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Disponible</span>';
+
+        const habitacionTexto = b.numero_habitacion ? `Apto ${b.numero_habitacion}` : `ID: ${b.habitacion_id}`;
+
+        return `
+          <tr>
+            <td><strong>${b.numero_boleta}</strong></td>
+            <td>${habitacionTexto}</td>
+            <td>${estadoBadge}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  } catch (err) {
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar boletas:', err);
+    }
+  }
+}
+
+async function cargarManillas() {
+  const tbody = document.getElementById('lista-manillas');
+  if (!tbody) return;
+
+  try {
+    const res = await authFetch(`${API_URL}/inventario/manillas?_=${Date.now()}`, {
+      cache: 'no-store'
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+
+      if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #666; padding: 15px;">No hay manillas registradas.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = data.map(m => {
+        const estadoLower = (m.estado || 'libre').toLowerCase();
+        let estadoBadge = '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Libre</span>';
+
+        if (estadoLower === 'asignada' || estadoLower === 'ocupada') {
+          estadoBadge = '<span style="background:#17a2b8; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Asignada</span>';
+        }
+
+        return `
+          <tr>
+            <td><strong>${m.codigo_manilla}</strong></td>
+            <td>${estadoBadge}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  } catch (err) {
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar manillas:', err);
     }
   }
 }
