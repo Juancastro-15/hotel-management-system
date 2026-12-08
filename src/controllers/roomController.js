@@ -2,10 +2,13 @@ const db = require('../config/db');
 
 const obtenerHabitaciones = async (req, res) => {
   try {
-    const { estado, tipo, page = 1, limit = 10, edificio_id: queryEdificioId } = req.query;
+    const { estado, tipo, page = 1, limit = 500, edificio_id: queryEdificioId } = req.query;
     const edificioId = req.usuario?.edificio_id || queryEdificioId || null;
 
-    const offset = (page - 1) * limit;
+    const paginaNum = Math.max(parseInt(page, 10) || 1, 1);
+    const limiteNum = Math.max(parseInt(limit, 10) || 500, 1);
+    const offset = (paginaNum - 1) * limiteNum;
+
     let query = 'SELECT * FROM habitaciones WHERE 1=1';
     const params = [];
 
@@ -25,7 +28,7 @@ const obtenerHabitaciones = async (req, res) => {
     }
 
     query += ` ORDER BY id ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-    params.push(limit, offset);
+    params.push(limiteNum, offset);
 
     const resultado = await db.query(query, params);
 
@@ -50,8 +53,8 @@ const obtenerHabitaciones = async (req, res) => {
 
     res.json({
       total: totalRegistros,
-      pagina_actual: parseInt(page, 10),
-      total_paginas: Math.ceil(totalRegistros / limit),
+      pagina_actual: paginaNum,
+      total_paginas: Math.ceil(totalRegistros / limiteNum),
       data: resultado.rows
     });
   } catch (error) {
@@ -63,7 +66,17 @@ const obtenerHabitaciones = async (req, res) => {
 const obtenerHabitacionPorId = async (req, res) => {
   try {
     const { id } = req.params;
-    const resultado = await db.query('SELECT * FROM habitaciones WHERE id = $1', [id]);
+    const edificioId = req.usuario?.edificio_id || null;
+
+    let query = 'SELECT * FROM habitaciones WHERE id = $1';
+    const params = [id];
+
+    if (edificioId) {
+      params.push(edificioId);
+      query += ` AND edificio_id = $${params.length}`;
+    }
+
+    const resultado = await db.query(query, params);
 
     if (resultado.rows.length === 0) {
       return res.status(404).json({ error: 'Habitación no encontrada.' });
@@ -133,6 +146,7 @@ const crearHabitacion = async (req, res) => {
 const actualizarHabitacion = async (req, res) => {
   try {
     const { id } = req.params;
+    const edificioId = req.usuario?.edificio_id || null;
     const {
       numero,
       tipo,
@@ -145,31 +159,40 @@ const actualizarHabitacion = async (req, res) => {
       celular_propietario
     } = req.body;
 
-    const habitacionActualizada = await db.query(
-      `UPDATE habitaciones
-       SET numero = COALESCE($1, numero),
-           tipo = COALESCE($2, tipo),
-           precio_noche = COALESCE($3, precio_noche),
-           estado = COALESCE($4, estado),
-           descripcion = COALESCE($5, descripcion),
-           nombres_propietario = COALESCE($6, nombres_propietario),
-           apellidos_propietario = COALESCE($7, apellidos_propietario),
-           email_propietario = COALESCE($8, email_propietario),
-           celular_propietario = COALESCE($9, celular_propietario)
-       WHERE id = $10 RETURNING *`,
-      [
-        numero,
-        tipo,
-        precio_noche,
-        estado,
-        descripcion,
-        nombres_propietario,
-        apellidos_propietario,
-        email_propietario,
-        celular_propietario,
-        id
-      ]
-    );
+    let query = `
+      UPDATE habitaciones
+      SET numero = COALESCE($1, numero),
+          tipo = COALESCE($2, tipo),
+          precio_noche = COALESCE($3, precio_noche),
+          estado = COALESCE($4, estado),
+          descripcion = COALESCE($5, descripcion),
+          nombres_propietario = COALESCE($6, nombres_propietario),
+          apellidos_propietario = COALESCE($7, apellidos_propietario),
+          email_propietario = COALESCE($8, email_propietario),
+          celular_propietario = COALESCE($9, celular_propietario)
+      WHERE id = $10
+    `;
+    const params = [
+      numero,
+      tipo,
+      precio_noche,
+      estado,
+      descripcion,
+      nombres_propietario,
+      apellidos_propietario,
+      email_propietario,
+      celular_propietario,
+      id
+    ];
+
+    if (edificioId) {
+      params.push(edificioId);
+      query += ` AND edificio_id = $${params.length}`;
+    }
+
+    query += ' RETURNING *';
+
+    const habitacionActualizada = await db.query(query, params);
 
     if (habitacionActualizada.rows.length === 0) {
       return res.status(404).json({ error: 'Habitación no encontrada para actualizar.' });
@@ -188,7 +211,19 @@ const actualizarHabitacion = async (req, res) => {
 const eliminarHabitacion = async (req, res) => {
   try {
     const { id } = req.params;
-    const resultado = await db.query('DELETE FROM habitaciones WHERE id = $1 RETURNING *', [id]);
+    const edificioId = req.usuario?.edificio_id || null;
+
+    let query = 'DELETE FROM habitaciones WHERE id = $1';
+    const params = [id];
+
+    if (edificioId) {
+      params.push(edificioId);
+      query += ` AND edificio_id = $${params.length}`;
+    }
+
+    query += ' RETURNING *';
+
+    const resultado = await db.query(query, params);
 
     if (resultado.rows.length === 0) {
       return res.status(404).json({ error: 'Habitación no encontrada para eliminar.' });

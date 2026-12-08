@@ -1403,18 +1403,30 @@ async function cargarSelectHabitaciones() {
   const select = document.getElementById('input-boleta-habitacion-id');
   if (!select) return;
 
+  const edificioId = localStorage.getItem('edificio_id');
+
   try {
-    const res = await authFetch(`${API_URL}/habitaciones`);
+    const queryParams = new URLSearchParams({ limit: '500' });
+    if (edificioId) {
+      queryParams.set('edificio_id', edificioId);
+    }
+
+    const res = await authFetch(`${API_URL}/habitaciones?${queryParams.toString()}`);
 
     if (res.ok) {
       const data = await res.json();
-      const rooms = Array.isArray(data) ? data : (data.habitaciones || data.data || []);
+      let rooms = Array.isArray(data) ? data : (data.habitaciones || data.data || []);
+
+      if (edificioId) {
+        rooms = rooms.filter(r => String(r.edificio_id) === String(edificioId));
+      }
 
       select.innerHTML = ['<option value="">Seleccione un apartamento...</option>'].concat(
         rooms.map(r => {
           const rId = r.id || r._id;
           const rNum = r.numero || r.room_number || 'S/N';
-          return `<option value="${rId}">Apto ${rNum}</option>`;
+          const etiqueta = /^apto/i.test(String(rNum).trim()) ? rNum : `Apto ${rNum}`;
+          return `<option value="${rId}">${etiqueta}</option>`;
         })
       ).join('');
     }
