@@ -555,17 +555,19 @@ async function loadRooms() {
   const edificioId = localStorage.getItem('edificio_id');
 
   try {
-    const res = await authFetch(`${API_URL}/habitaciones`);
+    const queryParams = new URLSearchParams({ limit: '500' });
+    if (edificioId) {
+      queryParams.set('edificio_id', edificioId);
+    }
+
+    const res = await authFetch(`${API_URL}/habitaciones?${queryParams.toString()}`);
     if (!res.ok) return;
 
     const data = await res.json();
     let rooms = Array.isArray(data) ? data : (data.habitaciones || data.data || []);
 
     if (edificioId) {
-      rooms = rooms.filter(room => {
-        if (room.edificio_id === undefined || room.edificio_id === null) return true;
-        return String(room.edificio_id) === String(edificioId);
-      });
+      rooms = rooms.filter(room => String(room.edificio_id) === String(edificioId));
     }
 
     if (role === 'propietario') {
@@ -1404,12 +1406,15 @@ async function cargarSelectHabitaciones() {
   if (!select) return;
 
   const edificioId = localStorage.getItem('edificio_id');
+  select.innerHTML = '<option value="">Seleccione un apartamento...</option>';
+
+  if (!edificioId) return;
 
   try {
-    const queryParams = new URLSearchParams({ limit: '500' });
-    if (edificioId) {
-      queryParams.set('edificio_id', edificioId);
-    }
+    const queryParams = new URLSearchParams({
+      limit: '500',
+      edificio_id: edificioId
+    });
 
     const res = await authFetch(`${API_URL}/habitaciones?${queryParams.toString()}`);
 
@@ -1417,9 +1422,7 @@ async function cargarSelectHabitaciones() {
       const data = await res.json();
       let rooms = Array.isArray(data) ? data : (data.habitaciones || data.data || []);
 
-      if (edificioId) {
-        rooms = rooms.filter(r => String(r.edificio_id) === String(edificioId));
-      }
+      rooms = rooms.filter(r => String(r.edificio_id ?? '') === String(edificioId));
 
       select.innerHTML = ['<option value="">Seleccione un apartamento...</option>'].concat(
         rooms.map(r => {

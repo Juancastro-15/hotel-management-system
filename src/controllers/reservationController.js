@@ -4,7 +4,9 @@ const obtenerReservas = async (req, res) => {
   try {
     const { estado, cliente_id, page = 1, limit = 10 } = req.query;
     const edificioId = req.usuario?.edificio_id || null;
-    const offset = (page - 1) * limit;
+    const paginaNum = Math.max(parseInt(page, 10) || 1, 1);
+    const limiteNum = Math.max(parseInt(limit, 10) || 10, 1);
+    const offset = (paginaNum - 1) * limiteNum;
 
     let query = `
       SELECT r.id, r.fecha_entrada, r.fecha_salida, r.estado, r.total, r.created_at,
@@ -37,7 +39,7 @@ const obtenerReservas = async (req, res) => {
     }
 
     query += ` ORDER BY r.id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-    params.push(limit, offset);
+    params.push(limiteNum, offset);
 
     const resultado = await db.query(query, params);
 
@@ -62,8 +64,8 @@ const obtenerReservas = async (req, res) => {
 
     res.json({
       total: totalRegistros,
-      pagina_actual: parseInt(page, 10),
-      total_paginas: Math.ceil(totalRegistros / limit),
+      pagina_actual: paginaNum,
+      total_paginas: Math.ceil(totalRegistros / limiteNum),
       data: resultado.rows
     });
   } catch (error) {
@@ -93,9 +95,20 @@ const crearReserva = async (req, res) => {
       return res.status(400).json({ error: 'El número de boleta es obligatorio para autorizar el Check-In.' });
     }
 
+    const habQuery = await client.query(
+      'SELECT * FROM habitaciones WHERE id = $1 AND edificio_id = $2',
+      [habitacion_id, edificioId]
+    );
+    if (habQuery.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'La habitación especificada no existe o no pertenece a este edificio.' });
+    }
+    const habitacion = habQuery.rows[0];
+    const edificioFinalId = habitacion.edificio_id || edificioId;
+
     const boletaQuery = await client.query(
-      'SELECT * FROM boletas WHERE numero_boleta = $1 AND habitacion_id = $2 FOR UPDATE',
-      [numeroBoleta, habitacion_id]
+      'SELECT * FROM boletas WHERE numero_boleta = $1 AND habitacion_id = $2 AND edificio_id = $3 FOR UPDATE',
+      [numeroBoleta, habitacion_id, edificioFinalId]
     );
 
     if (boletaQuery.rows.length === 0) {
@@ -115,13 +128,6 @@ const crearReserva = async (req, res) => {
       return res.status(404).json({ error: 'El cliente especificado no existe.' });
     }
 
-    const habQuery = await client.query('SELECT * FROM habitaciones WHERE id = $1', [habitacion_id]);
-    if (habQuery.rows.length === 0) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'La habitación especificada no existe.' });
-    }
-    const habitacion = habQuery.rows[0];
-
     const start = new Date(fecha_entrada);
     const end = new Date(fecha_salida);
     const diffTime = Math.abs(end - start);
@@ -135,10 +141,16 @@ const crearReserva = async (req, res) => {
     const solapamientoQuery = `
       SELECT * FROM reservas
       WHERE habitacion_id = $1
+        AND edificio_id = $2
         AND estado IN ('pendiente', 'confirmada', 'ocupada')
-        AND NOT (fecha_salida <= $2 OR fecha_entrada >= $3);
+        AND NOT (fecha_salida <= $3 OR fecha_entrada >= $4);
     `;
-    const reservasExistentes = await client.query(solapamientoQuery, [habitacion_id, fecha_entrada, fecha_salida]);
+    const reservasExistentes = await client.query(solapamientoQuery, [
+      habitacion_id,
+      edificioFinalId,
+      fecha_entrada,
+      fecha_salida
+    ]);
 
     if (reservasExistentes.rows.length > 0) {
       await client.query('ROLLBACK');
@@ -161,7 +173,7 @@ const crearReserva = async (req, res) => {
         usuario_id, cliente_id, habitacion_id, fecha_entrada, fecha_salida,
         estadoFinal, total, numeroBoleta, vehiculo || 'NO', placa || '',
         observaciones || '', manilla_titular || '', tipo_documento_titular || 'CC', foto_titular || '',
-        habitacion.edificio_id || edificioId
+        edificioFinalId
       ]
     );
 
@@ -169,8 +181,8 @@ const crearReserva = async (req, res) => {
 
     if (manilla_titular) {
       await client.query(
-        `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1`,
-        [manilla_titular]
+        `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1 AND edificio_id = $2`,
+        [manilla_titular, edificioFinalId]
       );
     }
 
@@ -195,17 +207,21 @@ const crearReserva = async (req, res) => {
 
         if (acomp.manilla) {
           await client.query(
-            `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1`,
-            [acomp.manilla]
+            `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1 AND edificio_id = $2`,
+            [acomp.manilla, edificioFinalId]
           );
         }
       }
     }
 
-    await client.query('UPDATE boletas SET usada = TRUE WHERE id = $1', [boleta.id]);
+    await client.query('UPDATE boletas SET usada = TRUE WHERE id = $1 AND edificio_id = $2', [boleta.id, edificioFinalId]);
 
     const estadoHabitacion = (estadoFinal === 'ocupada' || estadoFinal === 'confirmada') ? 'Ocupada' : 'Reservado / Por llegar';
-    await client.query('UPDATE habitaciones SET estado = $1 WHERE id = $2', [estadoHabitacion, habitacion_id]);
+    await client.query('UPDATE habitaciones SET estado = $1 WHERE id = $2 AND edificio_id = $3', [
+      estadoHabitacion,
+      habitacion_id,
+      edificioFinalId
+    ]);
 
     await client.query('COMMIT');
 
@@ -227,27 +243,52 @@ const actualizarEstadoReserva = async (req, res) => {
   try {
     const { id } = req.params;
     const { estado } = req.body;
+    const edificioId = req.usuario?.edificio_id || null;
 
-    const resultado = await db.query(
-      'UPDATE reservas SET estado = $1 WHERE id = $2 RETURNING *',
-      [estado, id]
-    );
+    let query = 'UPDATE reservas SET estado = $1 WHERE id = $2';
+    const params = [estado, id];
+
+    if (edificioId) {
+      params.push(edificioId);
+      query += ` AND edificio_id = $${params.length}`;
+    }
+    query += ' RETURNING *';
+
+    const resultado = await db.query(query, params);
 
     if (resultado.rows.length === 0) {
       return res.status(404).json({ error: 'Reserva no encontrada.' });
     }
 
-    const habitacionId = resultado.rows[0].habitacion_id;
+    const reservaActualizada = resultado.rows[0];
+    const habitacionId = reservaActualizada.habitacion_id;
+    const edificioReserva = reservaActualizada.edificio_id || edificioId;
 
     if (estado === 'cancelada' || estado === 'finalizada') {
-      await db.query('UPDATE habitaciones SET estado = $1 WHERE id = $2', ['Disponible', habitacionId]);
+      if (edificioReserva) {
+        await db.query('UPDATE habitaciones SET estado = $1 WHERE id = $2 AND edificio_id = $3', [
+          'Disponible',
+          habitacionId,
+          edificioReserva
+        ]);
+      } else {
+        await db.query('UPDATE habitaciones SET estado = $1 WHERE id = $2', ['Disponible', habitacionId]);
+      }
     } else if (estado === 'ocupada' || estado === 'confirmada') {
-      await db.query('UPDATE habitaciones SET estado = $1 WHERE id = $2', ['Ocupada', habitacionId]);
+      if (edificioReserva) {
+        await db.query('UPDATE habitaciones SET estado = $1 WHERE id = $2 AND edificio_id = $3', [
+          'Ocupada',
+          habitacionId,
+          edificioReserva
+        ]);
+      } else {
+        await db.query('UPDATE habitaciones SET estado = $1 WHERE id = $2', ['Ocupada', habitacionId]);
+      }
     }
 
     res.json({
       mensaje: `¡Reserva actualizada a estado '${estado}' con éxito!`,
-      reserva: resultado.rows[0]
+      reserva: reservaActualizada
     });
   } catch (error) {
     console.error('Error al actualizar reserva:', error);
@@ -257,7 +298,19 @@ const actualizarEstadoReserva = async (req, res) => {
 
 const obtenerAcompanantesReserva = async (req, res) => {
   const { reserva_id } = req.params;
+  const edificioId = req.usuario?.edificio_id || null;
+
   try {
+    if (edificioId) {
+      const checkReserva = await db.query(
+        'SELECT id FROM reservas WHERE id = $1 AND edificio_id = $2',
+        [reserva_id, edificioId]
+      );
+      if (checkReserva.rows.length === 0) {
+        return res.status(404).json({ error: 'Reserva no encontrada en este edificio.' });
+      }
+    }
+
     const query = `SELECT * FROM acompanantes WHERE reserva_id = $1 ORDER BY id ASC`;
     const resultado = await db.query(query, [reserva_id]);
     res.json(resultado.rows);
@@ -270,10 +323,22 @@ const obtenerAcompanantesReserva = async (req, res) => {
 const agregarAcompananteReserva = async (req, res) => {
   const { reserva_id } = req.params;
   const { nombres, apellidos, tipo_documento, documento, manilla, edad, pais, ciudad, foto } = req.body;
+  const edificioId = req.usuario?.edificio_id || null;
 
   const client = await db.getClient();
   try {
     await client.query('BEGIN');
+
+    const reservaRes = edificioId
+      ? await client.query('SELECT id, edificio_id FROM reservas WHERE id = $1 AND edificio_id = $2', [reserva_id, edificioId])
+      : await client.query('SELECT id, edificio_id FROM reservas WHERE id = $1', [reserva_id]);
+
+    if (reservaRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Reserva no encontrada en este edificio.' });
+    }
+
+    const edificioFinalId = reservaRes.rows[0].edificio_id || edificioId;
 
     const query = `
       INSERT INTO acompanantes (reserva_id, nombres, apellidos, tipo_documento, documento, codigo_manilla, edad, pais, ciudad, foto)
@@ -296,10 +361,17 @@ const agregarAcompananteReserva = async (req, res) => {
     const resultado = await client.query(query, values);
 
     if (manilla) {
-      await client.query(
-        `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1`,
-        [manilla]
-      );
+      if (edificioFinalId) {
+        await client.query(
+          `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1 AND edificio_id = $2`,
+          [manilla, edificioFinalId]
+        );
+      } else {
+        await client.query(
+          `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1`,
+          [manilla]
+        );
+      }
     }
 
     await client.query('COMMIT');

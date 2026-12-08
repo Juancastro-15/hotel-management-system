@@ -82,14 +82,24 @@ const registrarVisita = async (req, res) => {
 
 const marcarSalida = async (req, res) => {
   const { id } = req.params;
+  const edificioId = req.usuario?.edificio_id || null;
+
   try {
-    const query = `
+    let query = `
       UPDATE visitas_personal
       SET estado = 'Retirado', hora_salida = NOW()
       WHERE id = $1
-      RETURNING *;
     `;
-    const resultado = await db.query(query, [id]);
+    const params = [id];
+
+    if (edificioId) {
+      params.push(edificioId);
+      query += ` AND edificio_id = $${params.length}`;
+    }
+
+    query += ' RETURNING *;';
+
+    const resultado = await db.query(query, params);
 
     if (resultado.rows.length === 0) {
       return res.status(404).json({ error: 'Registro no encontrado' });
@@ -105,19 +115,28 @@ const marcarSalida = async (req, res) => {
 const actualizarAutorizacion = async (req, res) => {
   const { id } = req.params;
   const { autorizacion } = req.body;
+  const edificioId = req.usuario?.edificio_id || null;
 
   if (!['Autorizado', 'Pendiente', 'Rechazado'].includes(autorizacion)) {
     return res.status(400).json({ error: 'Estado de autorización no válido' });
   }
 
   try {
-    const query = `
+    let query = `
       UPDATE visitas_personal
       SET autorizacion = $1
       WHERE id = $2
-      RETURNING *;
     `;
-    const resultado = await db.query(query, [autorizacion, id]);
+    const params = [autorizacion, id];
+
+    if (edificioId) {
+      params.push(edificioId);
+      query += ` AND edificio_id = $${params.length}`;
+    }
+
+    query += ' RETURNING *;';
+
+    const resultado = await db.query(query, params);
 
     if (resultado.rows.length === 0) {
       return res.status(404).json({ error: 'Registro no encontrado' });
