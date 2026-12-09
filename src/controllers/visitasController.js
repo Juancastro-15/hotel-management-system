@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { registrarAuditoria } = require('../utils/auditoria');
 
 const obtenerVisitas = async (req, res) => {
   try {
@@ -73,7 +74,18 @@ const registrarVisita = async (req, res) => {
     ];
 
     const resultado = await db.query(query, values);
-    res.status(201).json({ mensaje: 'Registro exitoso', registro: resultado.rows[0] });
+    const registroCreado = resultado.rows[0];
+
+    await registrarAuditoria({
+      edificio_id: edificioId,
+      usuario: req.usuario,
+      accion: 'VISITA_REGISTRAR_INGRESO',
+      modulo: 'visitas',
+      entidad_id: registroCreado.id,
+      detalle: `${tipo === 'empleado' ? 'Empleado' : 'Visitante'} '${nombre}' (Doc: ${documento}) ingresó a ${apartamento}${tipo === 'visitante' ? ` [${autorizacion || 'Autorizado'}]` : ''}`
+    });
+
+    res.status(201).json({ mensaje: 'Registro exitoso', registro: registroCreado });
   } catch (error) {
     console.error('Error al registrar visita:', error);
     res.status(500).json({ error: 'Error interno al guardar en la base de datos' });
@@ -105,7 +117,18 @@ const marcarSalida = async (req, res) => {
       return res.status(404).json({ error: 'Registro no encontrado' });
     }
 
-    res.json({ mensaje: 'Salida registrada correctamente', registro: resultado.rows[0] });
+    const registroActualizado = resultado.rows[0];
+
+    await registrarAuditoria({
+      edificio_id: registroActualizado.edificio_id || edificioId || 1,
+      usuario: req.usuario,
+      accion: 'VISITA_REGISTRAR_SALIDA',
+      modulo: 'visitas',
+      entidad_id: registroActualizado.id,
+      detalle: `Salida registrada para '${registroActualizado.nombre}' (Doc: ${registroActualizado.documento}) en ${registroActualizado.apartamento}`
+    });
+
+    res.json({ mensaje: 'Salida registrada correctamente', registro: registroActualizado });
   } catch (error) {
     console.error('Error al registrar salida:', error);
     res.status(500).json({ error: 'Error al actualizar la salida' });
@@ -142,7 +165,18 @@ const actualizarAutorizacion = async (req, res) => {
       return res.status(404).json({ error: 'Registro no encontrado' });
     }
 
-    res.json({ mensaje: 'Estado de autorización actualizado', registro: resultado.rows[0] });
+    const registroActualizado = resultado.rows[0];
+
+    await registrarAuditoria({
+      edificio_id: registroActualizado.edificio_id || edificioId || 1,
+      usuario: req.usuario,
+      accion: 'VISITA_ACTUALIZAR_AUTORIZACION',
+      modulo: 'visitas',
+      entidad_id: registroActualizado.id,
+      detalle: `Autorización de '${registroActualizado.nombre}' (${registroActualizado.apartamento}) actualizada a '${autorizacion}'`
+    });
+
+    res.json({ mensaje: 'Estado de autorización actualizado', registro: registroActualizado });
   } catch (error) {
     console.error('Error al actualizar autorización:', error);
     res.status(500).json({ error: 'Error en la base de datos' });

@@ -16,6 +16,7 @@ const userRoutes = require('./routes/userRoutes');
 const pdfRoutes = require('./routes/pdfRoutes');
 const inventarioRoutes = require('./routes/inventarioRoutes');
 const visitasRoutes = require('./routes/visitasRoutes');
+const auditoriaRoutes = require('./routes/auditoriaRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -33,6 +34,7 @@ app.use('/api/usuarios', userRoutes);
 app.use('/api/pdf', pdfRoutes);
 app.use('/api/inventario', inventarioRoutes);
 app.use('/api/visitas', visitasRoutes);
+app.use('/api/auditoria', auditoriaRoutes);
 
 // Ruta de prueba inicial
 app.get('/', (req, res) => {
@@ -54,6 +56,15 @@ app.get('/test-db', async (req, res) => {
       exito: false,
       error: error.message
     });
+  }
+});
+
+app.get('/api/health', async (req, res) => {
+  try {
+    await db.query('SELECT 1');
+    res.json({ ok: true, ts: Date.now() });
+  } catch (e) {
+    res.status(500).json({ ok: false });
   }
 });
 

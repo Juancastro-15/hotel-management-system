@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 const bcrypt = require('bcrypt');
+const { registrarAuditoria } = require('../utils/auditoria');
 
-// Obtener usuarios del edificio autenticado (Solo Admin)
 const obtenerUsuarios = async (req, res) => {
   try {
     const edificioId = req.usuario?.edificio_id || null;
@@ -22,7 +22,6 @@ const obtenerUsuarios = async (req, res) => {
   }
 };
 
-// Actualizar usuario / rol (restringido al edificio del admin)
 const actualizarUsuario = async (req, res) => {
   const { id } = req.params;
   const { nombre, email, rol } = req.body;
@@ -44,14 +43,24 @@ const actualizarUsuario = async (req, res) => {
       return res.status(404).json({ mensaje: 'Usuario no encontrado' });
     }
 
-    res.json({ mensaje: 'Usuario actualizado con éxito', usuario: resultado.rows[0] });
+    const actualizado = resultado.rows[0];
+
+    await registrarAuditoria({
+      edificio_id: actualizado.edificio_id || edificioId || 1,
+      usuario: req.usuario,
+      accion: 'USUARIO_ACTUALIZAR',
+      modulo: 'usuarios',
+      entidad_id: actualizado.id,
+      detalle: `Usuario '${actualizado.nombre}' (${actualizado.email}) actualizado con rol '${actualizado.rol}'`
+    });
+
+    res.json({ mensaje: 'Usuario actualizado con éxito', usuario: actualizado });
   } catch (error) {
     console.error('Error al actualizar usuario:', error);
     res.status(500).json({ mensaje: 'Error interno del servidor' });
   }
 };
 
-// Eliminar usuario (restringido al edificio del admin)
 const eliminarUsuario = async (req, res) => {
   const { id } = req.params;
   const edificioId = req.usuario?.edificio_id || null;
@@ -72,6 +81,17 @@ const eliminarUsuario = async (req, res) => {
       return res.status(404).json({ mensaje: 'Usuario no encontrado' });
     }
 
+    const eliminado = resultado.rows[0];
+
+    await registrarAuditoria({
+      edificio_id: eliminado.edificio_id || edificioId || 1,
+      usuario: req.usuario,
+      accion: 'USUARIO_ELIMINAR',
+      modulo: 'usuarios',
+      entidad_id: eliminado.id,
+      detalle: `Usuario '${eliminado.nombre}' (${eliminado.email}) eliminado`
+    });
+
     res.json({ mensaje: 'Usuario eliminado correctamente' });
   } catch (error) {
     console.error('Error al eliminar usuario:', error);
@@ -79,7 +99,6 @@ const eliminarUsuario = async (req, res) => {
   }
 };
 
-// Restablecer contraseña de un usuario (restringido al edificio del admin)
 const restablecerPassword = async (req, res) => {
   const { id } = req.params;
   const { nuevoPassword } = req.body;
@@ -107,6 +126,17 @@ const restablecerPassword = async (req, res) => {
     if (resultado.rows.length === 0) {
       return res.status(404).json({ mensaje: 'Usuario no encontrado' });
     }
+
+    const target = resultado.rows[0];
+
+    await registrarAuditoria({
+      edificio_id: target.edificio_id || edificioId || 1,
+      usuario: req.usuario,
+      accion: 'USUARIO_RESET_PASSWORD',
+      modulo: 'usuarios',
+      entidad_id: target.id,
+      detalle: `Contraseña restablecida para el usuario '${target.email}' (ID ${target.id})`
+    });
 
     res.json({ mensaje: '¡Contraseña restablecida con éxito!' });
   } catch (error) {

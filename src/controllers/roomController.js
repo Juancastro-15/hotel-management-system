@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { registrarAuditoria } = require('../utils/auditoria');
 
 const obtenerHabitaciones = async (req, res) => {
   try {
@@ -133,9 +134,20 @@ const crearHabitacion = async (req, res) => {
       ]
     );
 
+    const creada = nuevaHabitacion.rows[0];
+
+    await registrarAuditoria({
+      edificio_id: creada.edificio_id || edificioId,
+      usuario: req.usuario,
+      accion: 'HABITACION_CREAR',
+      modulo: 'habitaciones',
+      entidad_id: creada.id,
+      detalle: `Propiedad/Apto '${creada.numero}' (${creada.tipo || 'N/A'}) creada con estado '${creada.estado}'`
+    });
+
     res.status(201).json({
       mensaje: '¡Propiedad creada con éxito!',
-      habitacion: nuevaHabitacion.rows[0]
+      habitacion: creada
     });
   } catch (error) {
     console.error('Error al crear habitación:', error);
@@ -198,9 +210,20 @@ const actualizarHabitacion = async (req, res) => {
       return res.status(404).json({ error: 'Habitación no encontrada para actualizar.' });
     }
 
+    const actualizada = habitacionActualizada.rows[0];
+
+    await registrarAuditoria({
+      edificio_id: actualizada.edificio_id || edificioId || 1,
+      usuario: req.usuario,
+      accion: 'HABITACION_ACTUALIZAR',
+      modulo: 'habitaciones',
+      entidad_id: actualizada.id,
+      detalle: `Apto '${actualizada.numero}' actualizado — Estado: '${actualizada.estado}'${actualizada.proximo_huesped ? ` | Próximo huésped: ${actualizada.proximo_huesped}` : ''}`
+    });
+
     res.json({
       mensaje: '¡Propiedad actualizada con éxito!',
-      habitacion: habitacionActualizada.rows[0]
+      habitacion: actualizada
     });
   } catch (error) {
     console.error('Error al actualizar habitación:', error);
@@ -228,6 +251,17 @@ const eliminarHabitacion = async (req, res) => {
     if (resultado.rows.length === 0) {
       return res.status(404).json({ error: 'Habitación no encontrada para eliminar.' });
     }
+
+    const eliminada = resultado.rows[0];
+
+    await registrarAuditoria({
+      edificio_id: eliminada.edificio_id || edificioId || 1,
+      usuario: req.usuario,
+      accion: 'HABITACION_ELIMINAR',
+      modulo: 'habitaciones',
+      entidad_id: eliminada.id,
+      detalle: `Propiedad/Apto '${eliminada.numero}' (ID ${eliminada.id}) eliminada`
+    });
 
     res.json({ mensaje: '¡Habitación eliminada con éxito!' });
   } catch (error) {

@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { registrarAuditoria } = require('../utils/auditoria');
 
 const obtenerReservas = async (req, res) => {
   try {
@@ -90,8 +91,9 @@ const crearReserva = async (req, res) => {
 
     const usuario_id = req.usuario.id;
     const edificioId = req.usuario?.edificio_id || 1;
+    const boletaLimpia = typeof numeroBoleta === 'string' ? numeroBoleta.trim() : '';
 
-    if (!numeroBoleta) {
+    if (!boletaLimpia) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'El número de boleta es obligatorio para autorizar el Check-In.' });
     }
@@ -109,7 +111,7 @@ const crearReserva = async (req, res) => {
 
     const boletaQuery = await client.query(
       'SELECT * FROM boletas WHERE numero_boleta = $1 AND habitacion_id = $2 AND edificio_id = $3 FOR UPDATE',
-      [numeroBoleta, habitacion_id, edificioFinalId]
+      [boletaLimpia, habitacion_id, edificioFinalId]
     );
 
     if (boletaQuery.rows.length === 0) {
@@ -160,7 +162,6 @@ const crearReserva = async (req, res) => {
       });
     }
 
-    // Bloquea las filas del edificio en la transacción para calcular el correlativo exclusivo de forma segura
     await client.query(
       'SELECT id FROM reservas WHERE edificio_id = $1 FOR UPDATE',
       [edificioFinalId]
@@ -186,7 +187,7 @@ const crearReserva = async (req, res) => {
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *`,
       [
         usuario_id, cliente_id, habitacion_id, fecha_entrada, fecha_salida,
-        estadoFinal, total, numeroBoleta, vehiculo || 'NO', placa || '',
+        estadoFinal, total, boletaLimpia, vehiculo || 'NO', placa || '',
         observaciones || '', manilla_titular || '', tipo_documento_titular || 'CC', foto_titular || '',
         edificioFinalId, numeroOrdenEdificio
       ]
@@ -237,6 +238,16 @@ const crearReserva = async (req, res) => {
       habitacion_id,
       edificioFinalId
     ]);
+
+    await registrarAuditoria({
+      client,
+      edificio_id: edificioFinalId,
+      usuario: req.usuario,
+      accion: 'CHECKIN_CREAR_RESERVA',
+      modulo: 'reservas',
+      entidad_id: reservaCreada.id,
+      detalle: `Reserva #${numeroOrdenEdificio} (ID ${reservaCreada.id}) - Apto ${habitacion.numero} - Boleta #${boletaLimpia} - Manilla titular #${manilla_titular || 'N/A'}`
+    });
 
     await client.query('COMMIT');
 
@@ -300,6 +311,15 @@ const actualizarEstadoReserva = async (req, res) => {
         await db.query('UPDATE habitaciones SET estado = $1 WHERE id = $2', ['Ocupada', habitacionId]);
       }
     }
+
+    await registrarAuditoria({
+      edificio_id: edificioReserva,
+      usuario: req.usuario,
+      accion: `RESERVA_ESTADO_${String(estado || '').toUpperCase()}`,
+      modulo: 'reservas',
+      entidad_id: reservaActualizada.id,
+      detalle: `Reserva ID ${reservaActualizada.id} (Apto ID ${habitacionId}) cambió a estado '${estado}'`
+    });
 
     res.json({
       mensaje: `¡Reserva actualizada a estado '${estado}' con éxito!`,
@@ -399,6 +419,16 @@ const agregarAcompananteReserva = async (req, res) => {
         );
       }
     }
+
+    await registrarAuditoria({
+      client,
+      edificio_id: edificioFinalId,
+      usuario: req.usuario,
+      accion: 'AGREGAR_ACOMPANANTE',
+      modulo: 'reservas',
+      entidad_id: parseInt(reserva_id, 10) || null,
+      detalle: `Acompañante '${`${nombres || ''} ${apellidos || ''}`.trim()}' (Doc: ${documento || 'N/A'}) agregado a reserva ID ${reserva_id}${manilla ? ` con manilla #${manilla}` : ''}`
+    });
 
     await client.query('COMMIT');
 

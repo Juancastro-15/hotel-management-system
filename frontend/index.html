@@ -439,6 +439,36 @@
             <h3 id="rep-kpi-total-visitas" style="margin: 6px 0 0 0; font-size: 26px; color: #6f42c1;">0</h3>
           </div>
         </div>
+
+        <!-- Bitácora de Auditoría (Solo Administrador) -->
+        <div class="admin-only" style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); margin-top: 25px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 15px;">
+            <div>
+              <h3 style="margin: 0; color: #1a252f; font-size: 17px;">🛡️ Bitácora de Auditoría del Sistema</h3>
+              <p style="margin: 4px 0 0 0; color: #6c757d; font-size: 13px;">Trazabilidad de acciones críticas por edificio, usuario, módulo y fecha.</p>
+            </div>
+            <button type="button" onclick="cargarAuditoria()" style="background: #1a252f; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-weight: bold;">
+              🔍 Cargar Bitácora
+            </button>
+          </div>
+
+          <div style="overflow-x: auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Fecha / Hora</th>
+                  <th>Usuario</th>
+                  <th>Módulo</th>
+                  <th>Acción</th>
+                  <th>Detalle</th>
+                </tr>
+              </thead>
+              <tbody id="tabla-auditoria">
+                <tr><td colspan="5" style="text-align: center; padding: 15px; color: #666;">Haz clic en "Cargar Bitácora" para consultar los eventos.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
     </main>
@@ -700,8 +730,8 @@
           <legend style="font-weight: bold; color: #28a745; padding: 0 8px; font-size: 15px;">📅 Fechas de Estancia, Boleta y Vehículo</legend>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 15px; margin-bottom: 12px;">
             <div>
-              <label style="font-size: 13px; font-weight: bold; color: #444;"># Boleta de Acceso (Opcional):</label>
-              <input type="text" id="checkin-op-boleta" placeholder="Boleta asignada" style="width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; margin-top: 4px; font-size: 13px;">
+              <label for="checkin-op-boleta" style="font-size: 13px; font-weight: bold; color: #444;"># Boleta de Acceso (Obligatorio):</label>
+              <input type="text" id="checkin-op-boleta" placeholder="Boleta asignada" required style="width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; margin-top: 4px; font-size: 13px;">
             </div>
             <div>
               <label style="font-size: 13px; font-weight: bold; color: #444;">Fecha de Entrada (Check-In):</label>

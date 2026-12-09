@@ -8,6 +8,7 @@ let manillasDisponiblesCache = [];
 let pestanaVisitasActiva = 'todos';
 let loadedSections = new Set();
 let isHandlingSessionExpiry = false;
+let keepAliveIntervalId = null;
 
 function debounce(fn, delay = 200) {
   let timer = null;
@@ -15,6 +16,92 @@ function debounce(fn, delay = 200) {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), delay);
   };
+}
+
+function iniciarKeepAlive() {
+  if (keepAliveIntervalId) return;
+  const ping = () => {
+    if (document.visibilityState === 'visible') {
+      fetch(`${API_URL}/health`, { cache: 'no-store' }).catch(() => {});
+    }
+  };
+  ping();
+  keepAliveIntervalId = setInterval(ping, 4 * 60 * 1000);
+}
+
+function detenerKeepAlive() {
+  if (keepAliveIntervalId) {
+    clearInterval(keepAliveIntervalId);
+    keepAliveIntervalId = null;
+  }
+}
+
+async function ejecutarConBloqueoBoton(event, textoProcesando, fn) {
+  const form = event?.target?.tagName === 'FORM' ? event.target : event?.target?.closest?.('form');
+  const submitBtn =
+    (event?.submitter) ||
+    (form ? form.querySelector('button[type="submit"], input[type="submit"]') : null);
+
+  if (submitBtn && submitBtn.dataset.busy === '1') {
+    return;
+  }
+
+  const textoOriginal = submitBtn ? (submitBtn.tagName === 'INPUT' ? submitBtn.value : submitBtn.innerHTML) : '';
+
+  if (submitBtn) {
+    submitBtn.dataset.busy = '1';
+    submitBtn.disabled = true;
+    submitBtn.style.opacity = '0.65';
+    submitBtn.style.cursor = 'not-allowed';
+    if (submitBtn.tagName === 'INPUT') {
+      submitBtn.value = textoProcesando;
+    } else {
+      submitBtn.innerHTML = textoProcesando;
+    }
+  }
+
+  try {
+    await fn();
+  } finally {
+    if (submitBtn) {
+      delete submitBtn.dataset.busy;
+      submitBtn.disabled = false;
+      submitBtn.style.opacity = '';
+      submitBtn.style.cursor = '';
+      if (submitBtn.tagName === 'INPUT') {
+        submitBtn.value = textoOriginal;
+      } else {
+        submitBtn.innerHTML = textoOriginal;
+      }
+    }
+  }
+}
+
+function exportarACSV(nombreArchivo, encabezados, filas) {
+  const escaparCelda = (val) => {
+    const str = String(val ?? '').replace(/\r?\n|\r/g, ' ').trim();
+    if (/[;"\n]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const lineas = [
+    encabezados.map(escaparCelda).join(';'),
+    ...filas.map(fila => fila.map(escaparCelda).join(';'))
+  ];
+
+  const contenido = '\uFEFF' + lineas.join('\r\n');
+  const blob = new Blob([contenido], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = nombreArchivo;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 function clearSessionStorage() {
@@ -28,6 +115,7 @@ function clearSessionStorage() {
 }
 
 function resetToLoginScreen(message = '') {
+  detenerKeepAlive();
   clearSessionStorage();
   allRooms = [];
   allUsers = [];
@@ -117,91 +205,97 @@ function toggleAuthView(view) {
 async function registrarNuevoUsuario(event) {
   event.preventDefault();
 
-  const nombre = document.getElementById('reg-nombre').value;
-  const email = document.getElementById('reg-email').value;
-  const password = document.getElementById('reg-password').value;
-  const rol = document.getElementById('reg-rol').value;
-  const edificio_id = localStorage.getItem('edificio_id') || null;
+  await ejecutarConBloqueoBoton(event, 'Registrando...', async () => {
+    const nombre = document.getElementById('reg-nombre').value;
+    const email = document.getElementById('reg-email').value;
+    const password = document.getElementById('reg-password').value;
+    const rol = document.getElementById('reg-rol').value;
+    const edificio_id = localStorage.getItem('edificio_id') || null;
 
-  try {
-    const res = await fetch(`${API_URL}/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        nombre,
-        email,
-        password,
-        rol,
-        ...(edificio_id ? { edificio_id } : {})
-      })
-    });
+    try {
+      const res = await fetch(`${API_URL}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nombre,
+          email,
+          password,
+          rol,
+          ...(edificio_id ? { edificio_id } : {})
+        })
+      });
 
-    const data = await res.json();
+      const data = await res.json();
 
-    if (res.ok) {
-      alert('¡Cuenta creada con éxito! Ahora puedes iniciar sesión.');
-      document.getElementById('register-form').reset();
-      toggleAuthView('login');
-    } else {
-      document.getElementById('register-error').innerText = data.mensaje || 'Error al registrarse';
+      if (res.ok) {
+        alert('¡Cuenta creada con éxito! Ahora puedes iniciar sesión.');
+        document.getElementById('register-form').reset();
+        toggleAuthView('login');
+      } else {
+        document.getElementById('register-error').innerText = data.mensaje || 'Error al registrarse';
+      }
+    } catch (err) {
+      console.error('Error en registro:', err);
+      document.getElementById('register-error').innerText = 'No se pudo conectar con el servidor';
     }
-  } catch (err) {
-    console.error('Error en registro:', err);
-    document.getElementById('register-error').innerText = 'No se pudo conectar con el servidor';
-  }
+  });
 }
 
 document.getElementById('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const email = document.getElementById('login-email').value;
-  const password = document.getElementById('login-password').value;
 
-  try {
-    const res = await fetch(`${API_URL}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
-    });
+  await ejecutarConBloqueoBoton(e, 'Conectando con el servidor...', async () => {
+    const email = document.getElementById('login-email').value;
+    const password = document.getElementById('login-password').value;
 
-    const data = await res.json();
+    try {
+      const res = await fetch(`${API_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
 
-    if (res.ok) {
-      localStorage.setItem('jwt_token', data.token);
+      const data = await res.json();
 
-      const rol = data.rol || (data.usuario && data.usuario.rol) || 'propietario';
-      localStorage.setItem('user_role', rol.toLowerCase());
+      if (res.ok) {
+        localStorage.setItem('jwt_token', data.token);
 
-      const userId = data.userId || data.id || (data.usuario && (data.usuario.id || data.usuario._id)) || '';
-      localStorage.setItem('user_id', userId);
+        const rol = data.rol || (data.usuario && data.usuario.rol) || 'propietario';
+        localStorage.setItem('user_role', rol.toLowerCase());
 
-      const userName = data.nombre || (data.usuario && data.usuario.nombre) || email.split('@')[0];
-      localStorage.setItem('user_name', userName);
+        const userId = data.userId || data.id || (data.usuario && (data.usuario.id || data.usuario._id)) || '';
+        localStorage.setItem('user_id', userId);
 
-      const userEmail = email.toLowerCase();
-      localStorage.setItem('user_email', userEmail);
+        const userName = data.nombre || (data.usuario && data.usuario.nombre) || email.split('@')[0];
+        localStorage.setItem('user_name', userName);
 
-      const edificioId = data.edificio_id || (data.usuario && data.usuario.edificio_id) || '1';
-      const edificioNombre = data.edificio_nombre || (data.usuario && data.usuario.edificio_nombre) || 'Torre Marina Bay';
-      localStorage.setItem('edificio_id', String(edificioId));
-      localStorage.setItem('edificio_nombre', edificioNombre);
+        const userEmail = email.toLowerCase();
+        localStorage.setItem('user_email', userEmail);
 
-      document.getElementById('login-error').innerText = '';
-      loadedSections.clear();
-      allVisitas = [];
-      allReservas = [];
-      showDashboard();
-    } else {
-      document.getElementById('login-error').innerText = data.mensaje || 'Error al ingresar';
+        const edificioId = data.edificio_id || (data.usuario && data.usuario.edificio_id) || '1';
+        const edificioNombre = data.edificio_nombre || (data.usuario && data.usuario.edificio_nombre) || 'Torre Marina Bay';
+        localStorage.setItem('edificio_id', String(edificioId));
+        localStorage.setItem('edificio_nombre', edificioNombre);
+
+        document.getElementById('login-error').innerText = '';
+        loadedSections.clear();
+        allVisitas = [];
+        allReservas = [];
+        showDashboard();
+      } else {
+        document.getElementById('login-error').innerText = data.mensaje || 'Error al ingresar';
+      }
+    } catch (err) {
+      document.getElementById('login-error').innerText = 'No se pudo conectar con el servidor';
     }
-  } catch (err) {
-    document.getElementById('login-error').innerText = 'No se pudo conectar con el servidor';
-  }
+  });
 });
 
 function showDashboard() {
   document.getElementById('login-screen').classList.add('hidden');
   document.getElementById('dashboard-screen').classList.remove('hidden');
   applyRolePermissions();
+  iniciarKeepAlive();
   showHomePortal();
 }
 
@@ -241,14 +335,18 @@ function showSection(section, forceRefresh = false) {
       loadUsers();
     }
   } else if (section === 'reservas') {
+    asegurarBarraHerramientasReservas();
     if (!alreadyLoaded || forceRefresh) {
       loadHistorialReservas();
+    } else {
+      filtrarHistorialReservas();
     }
   } else if (section === 'inventario') {
     if (!alreadyLoaded || forceRefresh) {
       cargarInventario();
     }
   } else if (section === 'visitas') {
+    asegurarBotonExportarVisitas();
     if (!alreadyLoaded || forceRefresh) {
       cargarVisitasDesdeServidor();
     } else {
@@ -256,6 +354,7 @@ function showSection(section, forceRefresh = false) {
     }
   } else if (section === 'reportes') {
     cargarReportesDashboard();
+    cargarAuditoriaLogs();
   }
 }
 
@@ -387,14 +486,17 @@ function renderUsersTable(users) {
       rolBadge = '<span style="background:#17a2b8; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🛎️ Recepcionista</span>';
     }
 
+    const escJs = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
     return `
       <tr>
-        <td><strong>${uNombre}</strong></td>
-        <td>${uEmail}</td>
+        <td><strong>${escHtml(uNombre)}</strong></td>
+        <td>${escHtml(uEmail)}</td>
         <td>${rolBadge}</td>
         <td>
-          <button onclick="openUserModal('${uId}', '${uNombre}', '${uEmail}', '${uRol}')" style="background:#ffc107; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold; color:#000;">✏️ Editar Rol / Datos</button>
-          <button onclick="eliminarUsuario('${uId}', '${uNombre}')" style="background:#dc3545; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold; color:#fff; margin-left:4px;">🗑️ Eliminar</button>
+          <button onclick="openUserModal('${escJs(uId)}', '${escJs(uNombre)}', '${escJs(uEmail)}', '${escJs(uRol)}')" style="background:#ffc107; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold; color:#000;">✏️ Editar Rol / Datos</button>
+          <button onclick="eliminarUsuario('${escJs(uId)}', '${escJs(uNombre)}')" style="background:#dc3545; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold; color:#fff; margin-left:4px;">🗑️ Eliminar</button>
         </td>
       </tr>
     `;
@@ -432,38 +534,40 @@ function closeCreateUserModal() {
 
 async function guardarNuevoUsuarioAdmin(event) {
   event.preventDefault();
-  const nombre = document.getElementById('create-user-nombre').value;
-  const email = document.getElementById('create-user-email').value;
-  const password = document.getElementById('create-user-password').value;
-  const rol = document.getElementById('create-user-rol').value;
-  const edificio_id = localStorage.getItem('edificio_id') || null;
+  await ejecutarConBloqueoBoton(event, 'Guardando...', async () => {
+    const nombre = document.getElementById('create-user-nombre').value;
+    const email = document.getElementById('create-user-email').value;
+    const password = document.getElementById('create-user-password').value;
+    const rol = document.getElementById('create-user-rol').value;
+    const edificio_id = localStorage.getItem('edificio_id') || null;
 
-  try {
-    const res = await authFetch(`${API_URL}/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        nombre,
-        email,
-        password,
-        rol,
-        ...(edificio_id ? { edificio_id } : {})
-      })
-    });
+    try {
+      const res = await authFetch(`${API_URL}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nombre,
+          email,
+          password,
+          rol,
+          ...(edificio_id ? { edificio_id } : {})
+        })
+      });
 
-    const data = await res.json();
-    if (res.ok) {
-      alert('¡Usuario creado con éxito!');
-      closeCreateUserModal();
-      loadUsers();
-    } else {
-      alert('Error al crear usuario: ' + (data.mensaje || data.error || 'No se pudo completar la operación'));
+      const data = await res.json();
+      if (res.ok) {
+        alert('¡Usuario creado con éxito!');
+        closeCreateUserModal();
+        loadUsers();
+      } else {
+        alert('Error al crear usuario: ' + (data.mensaje || data.error || 'No se pudo completar la operación'));
+      }
+    } catch (err) {
+      if (err.message !== 'Sesión expirada') {
+        alert('Error de conexión con el servidor.');
+      }
     }
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      alert('Error de conexión con el servidor.');
-    }
-  }
+  });
 }
 
 function openUserModal(id, nombre, email, rol) {
@@ -486,41 +590,43 @@ function closeUserModal() {
 
 async function guardarEdicionUsuario(event) {
   event.preventDefault();
-  const uId = document.getElementById('edit-user-id').value;
-  const nombre = document.getElementById('edit-user-nombre').value;
-  const email = document.getElementById('edit-user-email').value;
-  const rol = document.getElementById('edit-user-rol').value;
-  const nuevoPassword = document.getElementById('edit-user-password').value;
+  await ejecutarConBloqueoBoton(event, 'Actualizando...', async () => {
+    const uId = document.getElementById('edit-user-id').value;
+    const nombre = document.getElementById('edit-user-nombre').value;
+    const email = document.getElementById('edit-user-email').value;
+    const rol = document.getElementById('edit-user-rol').value;
+    const nuevoPassword = document.getElementById('edit-user-password').value;
 
-  try {
-    const res = await authFetch(`${API_URL}/usuarios/${uId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre, email, rol })
-    });
-
-    if (!res.ok) {
-      const data = await res.json();
-      alert('Error: ' + (data.mensaje || 'No se pudo actualizar el usuario'));
-      return;
-    }
-
-    if (nuevoPassword.trim() !== '') {
-      await authFetch(`${API_URL}/usuarios/${uId}/password`, {
+    try {
+      const res = await authFetch(`${API_URL}/usuarios/${uId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nuevoPassword })
+        body: JSON.stringify({ nombre, email, rol })
       });
-    }
 
-    alert('¡Usuario y credenciales actualizados con éxito!');
-    closeUserModal();
-    loadUsers();
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      alert('Error de conexión con el servidor');
+      if (!res.ok) {
+        const data = await res.json();
+        alert('Error: ' + (data.mensaje || 'No se pudo actualizar el usuario'));
+        return;
+      }
+
+      if (nuevoPassword.trim() !== '') {
+        await authFetch(`${API_URL}/usuarios/${uId}/password`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nuevoPassword })
+        });
+      }
+
+      alert('¡Usuario y credenciales actualizados con éxito!');
+      closeUserModal();
+      loadUsers();
+    } catch (err) {
+      if (err.message !== 'Sesión expirada') {
+        alert('Error de conexión con el servidor');
+      }
     }
-  }
+  });
 }
 
 async function eliminarUsuario(id, nombre) {
@@ -681,42 +787,44 @@ function renderRoomsTable(rooms) {
 
 async function enviarAvisoCheckIn(event) {
   event.preventDefault();
-  const roomId = document.getElementById('checkin-room-id').value;
-  const fechaInicio = document.getElementById('checkin-fecha-inicio').value;
-  const fechaFin = document.getElementById('checkin-fecha-fin').value;
-  const huesped = document.getElementById('checkin-huesped').value;
+  await ejecutarConBloqueoBoton(event, 'Registrando reserva...', async () => {
+    const roomId = document.getElementById('checkin-room-id').value;
+    const fechaInicio = document.getElementById('checkin-fecha-inicio').value;
+    const fechaFin = document.getElementById('checkin-fecha-fin').value;
+    const huesped = document.getElementById('checkin-huesped').value;
 
-  if (new Date(fechaFin) <= new Date(fechaInicio)) {
-    alert('La fecha fin debe ser posterior a la fecha de inicio.');
-    return;
-  }
-
-  try {
-    const res = await authFetch(`${API_URL}/habitaciones/${roomId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        estado: 'Reservado / Por llegar',
-        proximo_huesped: huesped,
-        fecha_ingreso: fechaInicio,
-        fecha_salida: fechaFin
-      })
-    });
-
-    if (res.ok) {
-      alert(`¡Reserva registrada desde el ${fechaInicio} hasta el ${fechaFin}! Queda pendiente de aprobación por recepción.`);
-      closeCheckInModal();
-      loadRooms();
-    } else {
-      const data = await res.json();
-      alert('Error: ' + (data.mensaje || 'No se pudo registrar el aviso'));
+    if (new Date(fechaFin) <= new Date(fechaInicio)) {
+      alert('La fecha fin debe ser posterior a la fecha de inicio.');
+      return;
     }
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      console.error('Error:', err);
-      alert('Error de conexión con el servidor');
+
+    try {
+      const res = await authFetch(`${API_URL}/habitaciones/${roomId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          estado: 'Reservado / Por llegar',
+          proximo_huesped: huesped,
+          fecha_ingreso: fechaInicio,
+          fecha_salida: fechaFin
+        })
+      });
+
+      if (res.ok) {
+        alert(`¡Reserva registrada desde el ${fechaInicio} hasta el ${fechaFin}! Queda pendiente de aprobación por recepción.`);
+        closeCheckInModal();
+        loadRooms();
+      } else {
+        const data = await res.json();
+        alert('Error: ' + (data.mensaje || 'No se pudo registrar el aviso'));
+      }
+    } catch (err) {
+      if (err.message !== 'Sesión expirada') {
+        console.error('Error:', err);
+        alert('Error de conexión con el servidor');
+      }
     }
-  }
+  });
 }
 
 async function cancelarPreReserva(id, numeroApto) {
@@ -866,18 +974,66 @@ async function prepararManillasParaCheckIn() {
   manillasDisponiblesCache = await obtenerManillasDisponibles();
 }
 
+async function verificarBoletaParaHabitacion(numeroBoleta, habitacionId) {
+  try {
+    const res = await authFetch(`${API_URL}/inventario/boletas?_=${Date.now()}`, {
+      cache: 'no-store'
+    });
+    if (!res.ok) return { valida: true };
+
+    const boletas = await res.json();
+    if (!Array.isArray(boletas)) return { valida: true };
+
+    const coincidencias = boletas.filter(
+      b => String(b.numero_boleta || '').trim().toLowerCase() === String(numeroBoleta).trim().toLowerCase()
+    );
+
+    if (coincidencias.length === 0) {
+      return {
+        valida: false,
+        mensaje: `La boleta #${numeroBoleta} no existe en el inventario de este edificio.`
+      };
+    }
+
+    const delApto = coincidencias.find(b => String(b.habitacion_id) === String(habitacionId));
+    if (!delApto) {
+      const otroApto = coincidencias[0].numero_habitacion || `ID ${coincidencias[0].habitacion_id}`;
+      return {
+        valida: false,
+        mensaje: `La boleta #${numeroBoleta} pertenece al Apto ${otroApto}, no al apartamento seleccionado.`
+      };
+    }
+
+    if (delApto.usada) {
+      return {
+        valida: false,
+        mensaje: `La boleta #${numeroBoleta} ya fue utilizada previamente y no puede volver a usarse.`
+      };
+    }
+
+    return { valida: true };
+  } catch {
+    return { valida: true };
+  }
+}
+
 async function agregarFilaAcompanante(nom1 = '', nom2 = '', ap1 = '', ap2 = '', doc = '', manilla = '', pais = 'COLOMBIA', ciudad = '', tipoDoc = 'CC', gn = '', fdn = '', rh = '', tel = '') {
   const contenedor = document.getElementById('contenedor-acompanantes');
   if (!contenedor) return;
 
   if (!manilla) {
-    const asignadasEnForm = Array.from(document.querySelectorAll('.acomp-manilla')).map(i => i.value);
-    const siguienteManilla = manillasDisponiblesCache.find(m => !asignadasEnForm.includes(m));
+    const manillaTitular = (document.getElementById('checkin-op-manilla')?.value || '').trim();
+    const asignadasEnForm = Array.from(document.querySelectorAll('.acomp-manilla'))
+      .map(i => (i.value || '').trim())
+      .filter(Boolean);
+    if (manillaTitular) asignadasEnForm.push(manillaTitular);
+
+    const siguienteManilla = manillasDisponiblesCache.find(m => !asignadasEnForm.includes(String(m).trim()));
     manilla = siguienteManilla || '';
   }
 
   const idFila = 'acomp-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-  const totalFilas = contenedor.querySelectorAll('div').length + 2;
+  const totalFilas = contenedor.children.length + 2;
 
   const div = document.createElement('div');
   div.id = idFila;
@@ -1001,147 +1157,186 @@ function getBuildingEmailDomain() {
 async function guardarCheckInOficial(event) {
   event.preventDefault();
 
-  const getVal = (id) => {
-    const el = document.getElementById(id);
-    return el ? el.value : '';
-  };
-
-  const habitacion_id = getVal('checkin-op-room-id');
-
-  const nom1 = getVal('checkin-op-nombre1');
-  const nom2 = getVal('checkin-op-nombre2');
-  const ap1 = getVal('checkin-op-apellido1');
-  const ap2 = getVal('checkin-op-apellido2');
-
-  const nombreCompleto = `${nom1} ${nom2} ${ap1} ${ap2}`.replace(/\s+/g, ' ').trim();
-  const tipo_documento_titular = getVal('checkin-op-tipo-doc') || 'CC';
-  const documento = getVal('checkin-op-documento');
-  const manilla_titular = getVal('checkin-op-manilla');
-  const foto_titular = getVal('checkin-op-foto-input');
-  const telefono = getVal('checkin-op-telefono');
-  const fecha_entrada = getVal('checkin-op-entrada');
-  const fecha_salida = getVal('checkin-op-salida');
-  const boleta = getVal('checkin-op-boleta');
-  const vehiculo = getVal('checkin-op-vehiculo') || 'NO';
-  const placa = getVal('checkin-op-placa');
-  const observaciones = getVal('checkin-op-obs');
-  const email = `huesped_${documento}@${getBuildingEmailDomain()}`;
-
-  const filasAcompanantes = document.querySelectorAll('#contenedor-acompanantes > div');
-  const acompanantes = [];
-
-  filasAcompanantes.forEach(fila => {
-    const aTipoDoc = fila.querySelector('.acomp-tipo-doc')?.value || 'CC';
-    const aDoc = fila.querySelector('.acomp-doc')?.value || '';
-    const aManilla = fila.querySelector('.acomp-manilla')?.value || '';
-    const aPais = fila.querySelector('.acomp-pais')?.value || 'COLOMBIA';
-    const aCiudad = fila.querySelector('.acomp-ciudad')?.value || '';
-    const aNom1 = fila.querySelector('.acomp-nombre1')?.value || '';
-    const aNom2 = fila.querySelector('.acomp-nombre2')?.value || '';
-    const aAp1 = fila.querySelector('.acomp-apellido1')?.value || '';
-    const aAp2 = fila.querySelector('.acomp-apellido2')?.value || '';
-    const aGn = fila.querySelector('.acomp-gn')?.value || '';
-    const aFdn = fila.querySelector('.acomp-fdn')?.value || '';
-    const aRh = fila.querySelector('.acomp-rh')?.value || '';
-    const aTel = fila.querySelector('.acomp-tel')?.value || '';
-    const aFoto = fila.querySelector('.acomp-foto-input')?.value || '';
-
-    const aNombresComp = `${aNom1} ${aNom2}`.trim();
-    const aApellidosComp = `${aAp1} ${aAp2}`.trim();
-
-    if (aNom1 && aManilla) {
-      acompanantes.push({
-        tipo_documento: aTipoDoc,
-        documento: aDoc,
-        manilla: aManilla,
-        pais: aPais,
-        ciudad: aCiudad,
-        primer_nombre: aNom1,
-        segundo_nombre: aNom2,
-        primer_apellido: aAp1,
-        segundo_apellido: aAp2,
-        nombres: aNombresComp,
-        apellidos: aApellidosComp,
-        genero: aGn,
-        fecha_nacimiento: aFdn,
-        rh: aRh,
-        telefono: aTel,
-        foto: aFoto
-      });
-    }
-  });
-
-  try {
-    const resCliente = await authFetch(`${API_URL}/clientes`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre: nombreCompleto, email, telefono, documento, tipo_documento: tipo_documento_titular })
-    });
-
-    const dataCliente = await resCliente.json().catch(() => ({}));
-    let cliente_id = null;
-
-    if (resCliente.ok) {
-      cliente_id = dataCliente.id ||
-                   (dataCliente.cliente && dataCliente.cliente.id) ||
-                   (dataCliente.data && dataCliente.data.id);
-    } else {
-      alert('Error al procesar el cliente: ' + (dataCliente.error || dataCliente.mensaje || 'Error desconocido'));
-      return;
-    }
-
-    const payloadReserva = {
-      habitacion_id,
-      cliente_id,
-      fecha_entrada,
-      fecha_salida,
-      estado: 'ocupada',
-      vehiculo,
-      placa,
-      observaciones,
-      manilla_titular,
-      tipo_documento_titular,
-      foto_titular,
-      huespedes_detalle: acompanantes
+  await ejecutarConBloqueoBoton(event, '⏳ Procesando Check-In...', async () => {
+    const getVal = (id) => {
+      const el = document.getElementById(id);
+      return el ? el.value : '';
     };
 
-    if (boleta && boleta.trim() !== '') {
-      payloadReserva.boleta = boleta.trim();
-    }
+    const habitacion_id = getVal('checkin-op-room-id');
 
-    const resReserva = await authFetch(`${API_URL}/reservas`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payloadReserva)
-    });
+    const nom1 = getVal('checkin-op-nombre1');
+    const nom2 = getVal('checkin-op-nombre2');
+    const ap1 = getVal('checkin-op-apellido1');
+    const ap2 = getVal('checkin-op-apellido2');
 
-    if (!resReserva.ok) {
-      const errRes = await resReserva.json().catch(() => ({}));
-      alert('Error al registrar la reserva: ' + (errRes.error || errRes.mensaje || 'Error desconocido'));
+    const nombreCompleto = `${nom1} ${nom2} ${ap1} ${ap2}`.replace(/\s+/g, ' ').trim();
+    const tipo_documento_titular = getVal('checkin-op-tipo-doc') || 'CC';
+    const documento = getVal('checkin-op-documento');
+    const manilla_titular = (getVal('checkin-op-manilla') || '').trim();
+    const foto_titular = getVal('checkin-op-foto-input');
+    const telefono = getVal('checkin-op-telefono');
+    const fecha_entrada = getVal('checkin-op-entrada');
+    const fecha_salida = getVal('checkin-op-salida');
+    const boleta = getVal('checkin-op-boleta');
+    const vehiculo = getVal('checkin-op-vehiculo') || 'NO';
+    const placa = getVal('checkin-op-placa');
+    const observaciones = getVal('checkin-op-obs');
+    const email = `huesped_${documento}@${getBuildingEmailDomain()}`;
+
+    // 1. Validar boleta obligatoria
+    const boletaLimpia = (boleta || '').trim();
+    if (!boletaLimpia) {
+      alert('El número de boleta es obligatorio para realizar el Check-In.');
+      document.getElementById('checkin-op-boleta')?.focus();
       return;
     }
 
-    await authFetch(`${API_URL}/habitaciones/${habitacion_id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        estado: 'Ocupada',
-        proximo_huesped: null,
-        fecha_ingreso: null,
-        fecha_salida: null
-      })
-    });
-
-    alert('¡Check-In completado exitosamente! Titular, acompañantes y manillas asignados correctamente.');
-    closeRecepcionCheckInModal();
-    loadRooms();
-    loadHistorialReservas();
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      console.error('Error al procesar Check-In:', err);
-      alert('Ocurrió un error de conexión al procesar el Check-In oficial.');
+    // 2. Validar fechas antes de crear cliente
+    if (!fecha_entrada || !fecha_salida || new Date(fecha_salida) <= new Date(fecha_entrada)) {
+      alert('La fecha de salida debe ser posterior a la fecha de entrada.');
+      document.getElementById('checkin-op-salida')?.focus();
+      return;
     }
-  }
+
+    // 3. Recolectar acompañantes y validar manillas duplicadas en el mismo Check-In
+    const filasAcompanantes = document.querySelectorAll('#contenedor-acompanantes > div');
+    const acompanantes = [];
+    const manillasUsadasEnRegistro = new Set();
+
+    if (manilla_titular) {
+      manillasUsadasEnRegistro.add(manilla_titular.toLowerCase());
+    }
+
+    for (const fila of filasAcompanantes) {
+      const aTipoDoc = fila.querySelector('.acomp-tipo-doc')?.value || 'CC';
+      const aDoc = fila.querySelector('.acomp-doc')?.value || '';
+      const aManilla = (fila.querySelector('.acomp-manilla')?.value || '').trim();
+      const aPais = fila.querySelector('.acomp-pais')?.value || 'COLOMBIA';
+      const aCiudad = fila.querySelector('.acomp-ciudad')?.value || '';
+      const aNom1 = fila.querySelector('.acomp-nombre1')?.value || '';
+      const aNom2 = fila.querySelector('.acomp-nombre2')?.value || '';
+      const aAp1 = fila.querySelector('.acomp-apellido1')?.value || '';
+      const aAp2 = fila.querySelector('.acomp-apellido2')?.value || '';
+      const aGn = fila.querySelector('.acomp-gn')?.value || '';
+      const aFdn = fila.querySelector('.acomp-fdn')?.value || '';
+      const aRh = fila.querySelector('.acomp-rh')?.value || '';
+      const aTel = fila.querySelector('.acomp-tel')?.value || '';
+      const aFoto = fila.querySelector('.acomp-foto-input')?.value || '';
+
+      const aNombresComp = `${aNom1} ${aNom2}`.trim();
+      const aApellidosComp = `${aAp1} ${aAp2}`.trim();
+
+      if (aManilla) {
+        const claveManilla = aManilla.toLowerCase();
+        if (manillasUsadasEnRegistro.has(claveManilla)) {
+          alert(`La manilla #${aManilla} está duplicada dentro de este mismo registro. Asigna una manilla distinta a cada persona.`);
+          fila.querySelector('.acomp-manilla')?.focus();
+          return;
+        }
+        manillasUsadasEnRegistro.add(claveManilla);
+      }
+
+      if (aNom1 && aManilla) {
+        acompanantes.push({
+          tipo_documento: aTipoDoc,
+          documento: aDoc,
+          manilla: aManilla,
+          pais: aPais,
+          ciudad: aCiudad,
+          primer_nombre: aNom1,
+          segundo_nombre: aNom2,
+          primer_apellido: aAp1,
+          segundo_apellido: aAp2,
+          nombres: aNombresComp,
+          apellidos: aApellidosComp,
+          genero: aGn,
+          fecha_nacimiento: aFdn,
+          rh: aRh,
+          telefono: aTel,
+          foto: aFoto
+        });
+      }
+    }
+
+    // 4. Verificar que la boleta pertenezca al apartamento y esté disponible antes de crear el cliente
+    const validacionBoleta = await verificarBoletaParaHabitacion(boletaLimpia, habitacion_id);
+    if (!validacionBoleta.valida) {
+      alert(validacionBoleta.mensaje);
+      document.getElementById('checkin-op-boleta')?.focus();
+      return;
+    }
+
+    try {
+      const resCliente = await authFetch(`${API_URL}/clientes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nombre: nombreCompleto, email, telefono, documento, tipo_documento: tipo_documento_titular })
+      });
+
+      const dataCliente = await resCliente.json().catch(() => ({}));
+      let cliente_id = null;
+
+      if (resCliente.ok) {
+        cliente_id = dataCliente.id ||
+                     (dataCliente.cliente && dataCliente.cliente.id) ||
+                     (dataCliente.data && dataCliente.data.id);
+      } else {
+        alert('Error al procesar el cliente: ' + (dataCliente.error || dataCliente.mensaje || 'Error desconocido'));
+        return;
+      }
+
+      const payloadReserva = {
+        habitacion_id,
+        cliente_id,
+        fecha_entrada,
+        fecha_salida,
+        estado: 'ocupada',
+        boleta: boletaLimpia,
+        vehiculo,
+        placa,
+        observaciones,
+        manilla_titular,
+        tipo_documento_titular,
+        foto_titular,
+        huespedes_detalle: acompanantes
+      };
+
+      const resReserva = await authFetch(`${API_URL}/reservas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payloadReserva)
+      });
+
+      if (!resReserva.ok) {
+        const errRes = await resReserva.json().catch(() => ({}));
+        alert('Error al registrar la reserva: ' + (errRes.error || errRes.mensaje || 'Error desconocido'));
+        return;
+      }
+
+      await authFetch(`${API_URL}/habitaciones/${habitacion_id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          estado: 'Ocupada',
+          proximo_huesped: null,
+          fecha_ingreso: null,
+          fecha_salida: null
+        })
+      });
+
+      alert('¡Check-In completado exitosamente! Titular, acompañantes y manillas asignados correctamente.');
+      closeRecepcionCheckInModal();
+      loadedSections.delete('inventario');
+      loadRooms();
+      loadHistorialReservas();
+    } catch (err) {
+      if (err.message !== 'Sesión expirada') {
+        console.error('Error al procesar Check-In:', err);
+        alert('Ocurrió un error de conexión al procesar el Check-In oficial.');
+      }
+    }
+  });
 }
 
 async function abrirModalGestionAcompanantes(reservaId, numeroApto) {
@@ -1269,68 +1464,70 @@ async function cargarOcupantesActuales(reservaId) {
 
 async function guardarNuevoAcompananteExistente(event) {
   event.preventDefault();
-  const reserva_id = document.getElementById('acomp-reserva-id').value;
+  await ejecutarConBloqueoBoton(event, 'Agregando...', async () => {
+    const reserva_id = document.getElementById('acomp-reserva-id').value;
 
-  const getVal = (id) => {
-    const el = document.getElementById(id);
-    return el ? el.value : '';
-  };
+    const getVal = (id) => {
+      const el = document.getElementById(id);
+      return el ? el.value : '';
+    };
 
-  const nom1 = getVal('add-acomp-nombre1').trim();
-  const nom2 = getVal('add-acomp-nombre2').trim();
-  const ap1 = getVal('add-acomp-apellido1').trim();
-  const ap2 = getVal('add-acomp-apellido2').trim();
+    const nom1 = getVal('add-acomp-nombre1').trim();
+    const nom2 = getVal('add-acomp-nombre2').trim();
+    const ap1 = getVal('add-acomp-apellido1').trim();
+    const ap2 = getVal('add-acomp-apellido2').trim();
 
-  const payload = {
-    tipo_documento: getVal('add-acomp-tipo-doc') || 'CC',
-    primer_nombre: nom1,
-    segundo_nombre: nom2 || null,
-    primer_apellido: ap1,
-    segundo_apellido: ap2 || null,
-    nombres: `${nom1} ${nom2}`.trim(),
-    apellidos: `${ap1} ${ap2}`.trim(),
-    documento: getVal('add-acomp-doc').trim(),
-    manilla: getVal('add-acomp-manilla').trim(),
-    edad: getVal('add-acomp-edad'),
-    pais: getVal('add-acomp-pais') || 'COLOMBIA',
-    ciudad: getVal('add-acomp-ciudad').trim(),
-    foto: getVal('add-acomp-foto-input')
-  };
+    const payload = {
+      tipo_documento: getVal('add-acomp-tipo-doc') || 'CC',
+      primer_nombre: nom1,
+      segundo_nombre: nom2 || null,
+      primer_apellido: ap1,
+      segundo_apellido: ap2 || null,
+      nombres: `${nom1} ${nom2}`.trim(),
+      apellidos: `${ap1} ${ap2}`.trim(),
+      documento: getVal('add-acomp-doc').trim(),
+      manilla: getVal('add-acomp-manilla').trim(),
+      edad: getVal('add-acomp-edad'),
+      pais: getVal('add-acomp-pais') || 'COLOMBIA',
+      ciudad: getVal('add-acomp-ciudad').trim(),
+      foto: getVal('add-acomp-foto-input')
+    };
 
-  try {
-    const res = await authFetch(`${API_URL}/reservas/${reserva_id}/acompanantes`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+    try {
+      const res = await authFetch(`${API_URL}/reservas/${reserva_id}/acompanantes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
 
-    if (res.ok) {
-      alert('¡Acompañante agregado y manilla asignada con éxito!');
-      document.getElementById('form-nuevo-acompanante').reset();
+      if (res.ok) {
+        alert('¡Acompañante agregado y manilla asignada con éxito!');
+        document.getElementById('form-nuevo-acompanante').reset();
 
-      const elPais = document.getElementById('add-acomp-pais');
-      if (elPais) elPais.value = 'COLOMBIA';
+        const elPais = document.getElementById('add-acomp-pais');
+        if (elPais) elPais.value = 'COLOMBIA';
 
-      const elFoto = document.getElementById('add-acomp-foto-input');
-      if (elFoto) elFoto.value = '';
+        const elFoto = document.getElementById('add-acomp-foto-input');
+        if (elFoto) elFoto.value = '';
 
-      await cargarOcupantesActuales(reserva_id);
-      const libres = await obtenerManillasDisponibles();
+        await cargarOcupantesActuales(reserva_id);
+        const libres = await obtenerManillasDisponibles();
 
-      const elManilla = document.getElementById('add-acomp-manilla');
-      if (elManilla) elManilla.value = libres[0] || '';
+        const elManilla = document.getElementById('add-acomp-manilla');
+        if (elManilla) elManilla.value = libres[0] || '';
 
-      loadHistorialReservas();
-    } else {
-      const errData = await res.json();
-      alert('Error: ' + (errData.error || 'No se pudo agregar el acompañante'));
+        loadHistorialReservas();
+      } else {
+        const errData = await res.json();
+        alert('Error: ' + (errData.error || 'No se pudo agregar el acompañante'));
+      }
+    } catch (err) {
+      if (err.message !== 'Sesión expirada') {
+        console.error('Error al agregar acompañante:', err);
+        alert('Error de conexión con el servidor.');
+      }
     }
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      console.error('Error al agregar acompañante:', err);
-      alert('Error de conexión con el servidor.');
-    }
-  }
+  });
 }
 
 let currentVideoElement = null;
@@ -1488,69 +1685,73 @@ async function cargarSelectHabitaciones() {
 
 async function registrarBoletasMasivas(event) {
   event.preventDefault();
-  const habitacion_id = document.getElementById('input-boleta-habitacion-id').value;
-  const inicio = parseInt(document.getElementById('input-boleta-inicio').value);
-  const fin = parseInt(document.getElementById('input-boleta-fin').value);
+  await ejecutarConBloqueoBoton(event, 'Creando boletas...', async () => {
+    const habitacion_id = document.getElementById('input-boleta-habitacion-id').value;
+    const inicio = parseInt(document.getElementById('input-boleta-inicio').value);
+    const fin = parseInt(document.getElementById('input-boleta-fin').value);
 
-  if (fin < inicio) {
-    alert('La boleta final no puede ser menor que la boleta inicial.');
-    return;
-  }
-
-  try {
-    const res = await authFetch(`${API_URL}/inventario/boletas/masivo`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ habitacion_id, inicio, fin }),
-      cache: 'no-store'
-    });
-
-    const data = await res.json();
-    if (res.ok) {
-      alert(data.mensaje || `¡Se crearon exitosamente ${fin - inicio + 1} boletas de acceso!`);
-      document.getElementById('form-boleta').reset();
-      await cargarBoletas();
-    } else {
-      alert('Error: ' + (data.error || 'No se pudieron crear las boletas'));
+    if (fin < inicio) {
+      alert('La boleta final no puede ser menor que la boleta inicial.');
+      return;
     }
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      alert('Error de conexión con el servidor.');
+
+    try {
+      const res = await authFetch(`${API_URL}/inventario/boletas/masivo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ habitacion_id, inicio, fin }),
+        cache: 'no-store'
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        alert(data.mensaje || `¡Se crearon exitosamente ${fin - inicio + 1} boletas de acceso!`);
+        document.getElementById('form-boleta').reset();
+        await cargarBoletas();
+      } else {
+        alert('Error: ' + (data.error || 'No se pudieron crear las boletas'));
+      }
+    } catch (err) {
+      if (err.message !== 'Sesión expirada') {
+        alert('Error de conexión con el servidor.');
+      }
     }
-  }
+  });
 }
 
 async function registrarManillasMasivas(event) {
   event.preventDefault();
-  const inicio = parseInt(document.getElementById('input-manilla-inicio').value);
-  const fin = parseInt(document.getElementById('input-manilla-fin').value);
+  await ejecutarConBloqueoBoton(event, 'Creando manillas...', async () => {
+    const inicio = parseInt(document.getElementById('input-manilla-inicio').value);
+    const fin = parseInt(document.getElementById('input-manilla-fin').value);
 
-  if (fin < inicio) {
-    alert('La manilla final no puede ser menor que la manilla inicial.');
-    return;
-  }
-
-  try {
-    const res = await authFetch(`${API_URL}/inventario/manillas/masivo`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ inicio, fin }),
-      cache: 'no-store'
-    });
-
-    const data = await res.json();
-    if (res.ok) {
-      alert(data.mensaje || `¡Se crearon exitosamente ${fin - inicio + 1} manillas en el inventario!`);
-      document.getElementById('form-manilla').reset();
-      await cargarManillas();
-    } else {
-      alert('Error: ' + (data.error || 'No se pudieron registrar las manillas'));
+    if (fin < inicio) {
+      alert('La manilla final no puede ser menor que la manilla inicial.');
+      return;
     }
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      alert('Error de conexión con el servidor.');
+
+    try {
+      const res = await authFetch(`${API_URL}/inventario/manillas/masivo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inicio, fin }),
+        cache: 'no-store'
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        alert(data.mensaje || `¡Se crearon exitosamente ${fin - inicio + 1} manillas en el inventario!`);
+        document.getElementById('form-manilla').reset();
+        await cargarManillas();
+      } else {
+        alert('Error: ' + (data.error || 'No se pudieron registrar las manillas'));
+      }
+    } catch (err) {
+      if (err.message !== 'Sesión expirada') {
+        alert('Error de conexión con el servidor.');
+      }
     }
-  }
+  });
 }
 
 async function cargarInventario() {
@@ -1720,45 +1921,47 @@ function closeRoomModal() {
 
 async function saveRoom(event) {
   event.preventDefault();
-  const idEdit = document.getElementById('room-id-edit').value;
-  const isEditing = idEdit !== '';
-  const edificio_id = localStorage.getItem('edificio_id') || null;
+  await ejecutarConBloqueoBoton(event, 'Guardando...', async () => {
+    const idEdit = document.getElementById('room-id-edit').value;
+    const isEditing = idEdit !== '';
+    const edificio_id = localStorage.getItem('edificio_id') || null;
 
-  const payload = {
-    numero: document.getElementById('room-number').value,
-    tipo: document.getElementById('room-type').value,
-    precio_noche: Number(document.getElementById('room-price').value),
-    email_propietario: document.getElementById('owner-email').value,
-    nombres_propietario: document.getElementById('owner-name').value,
-    apellidos_propietario: document.getElementById('owner-lastname').value,
-    celular_propietario: document.getElementById('owner-phone').value,
-    estado: 'Disponible',
-    ...(edificio_id ? { edificio_id } : {})
-  };
+    const payload = {
+      numero: document.getElementById('room-number').value,
+      tipo: document.getElementById('room-type').value,
+      precio_noche: Number(document.getElementById('room-price').value),
+      email_propietario: document.getElementById('owner-email').value,
+      nombres_propietario: document.getElementById('owner-name').value,
+      apellidos_propietario: document.getElementById('owner-lastname').value,
+      celular_propietario: document.getElementById('owner-phone').value,
+      estado: 'Disponible',
+      ...(edificio_id ? { edificio_id } : {})
+    };
 
-  const url = isEditing ? `${API_URL}/habitaciones/${idEdit}` : `${API_URL}/habitaciones`;
-  const method = isEditing ? 'PUT' : 'POST';
+    const url = isEditing ? `${API_URL}/habitaciones/${idEdit}` : `${API_URL}/habitaciones`;
+    const method = isEditing ? 'PUT' : 'POST';
 
-  try {
-    const res = await authFetch(url, {
-      method: method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+    try {
+      const res = await authFetch(url, {
+        method: method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
 
-    if (res.ok) {
-      closeRoomModal();
-      loadRooms();
-    } else {
-      const data = await res.json();
-      alert('Error al guardar: ' + (data.mensaje || 'Error desconocido'));
+      if (res.ok) {
+        closeRoomModal();
+        loadRooms();
+      } else {
+        const data = await res.json();
+        alert('Error al guardar: ' + (data.mensaje || 'Error desconocido'));
+      }
+    } catch (err) {
+      if (err.message !== 'Sesión expirada') {
+        console.error(err);
+        alert('Error de conexión con el servidor');
+      }
     }
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      console.error(err);
-      alert('Error de conexión con el servidor');
-    }
-  }
+  });
 }
 
 async function realizarCheckOut(id) {
@@ -1798,15 +2001,135 @@ async function eliminarHabitacion(id, numero) {
   }
 }
 
-// --- HISTORIAL DE RESERVAS & COMPROBANTES ---
+// --- HISTORIAL DE RESERVAS, BUSCADOR, EXPORTACIÓN & COMPROBANTES ---
+
+function asegurarBarraHerramientasReservas() {
+  const tbody = document.getElementById('historial-list');
+  if (!tbody) return;
+  const tabla = tbody.closest('table');
+  if (!tabla || document.getElementById('reservas-toolbar')) return;
+
+  const toolbar = document.createElement('div');
+  toolbar.id = 'reservas-toolbar';
+  toolbar.style.cssText = 'display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:12px; background:#f8f9fa; padding:10px 12px; border-radius:6px; border:1px solid #e2e8f0;';
+  toolbar.innerHTML = `
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; flex:1;">
+      <input
+        type="text"
+        id="search-reservas-input"
+        placeholder="🔍 Buscar por # Registro, Apto, Titular, Documento o Boleta..."
+        style="flex:1; min-width:250px; padding:8px 12px; border:1px solid #cbd5e0; border-radius:5px; font-size:13px;"
+      />
+      <select id="filter-reservas-estado" style="padding:8px 10px; border:1px solid #cbd5e0; border-radius:5px; font-size:13px;">
+        <option value="todos">Todos los estados</option>
+        <option value="ocupada">Ocupada</option>
+        <option value="confirmada">Confirmada</option>
+        <option value="pendiente">Pendiente</option>
+        <option value="finalizada">Finalizada</option>
+        <option value="cancelada">Cancelada</option>
+      </select>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <button type="button" onclick="exportarReservasCSV()" style="background:#28a745; color:white; border:none; padding:8px 12px; border-radius:5px; cursor:pointer; font-weight:bold; font-size:12px;">
+        📊 Exportar Excel / CSV
+      </button>
+    </div>
+  `;
+
+  tabla.parentNode.insertBefore(toolbar, tabla);
+
+  const input = document.getElementById('search-reservas-input');
+  const select = document.getElementById('filter-reservas-estado');
+  if (input) input.addEventListener('input', filtrarHistorialReservas);
+  if (select) select.addEventListener('change', filtrarHistorialReservas);
+}
+
+function obtenerReservasFiltradas() {
+  const texto = (document.getElementById('search-reservas-input')?.value || '').trim().toLowerCase();
+  const estadoFiltro = (document.getElementById('filter-reservas-estado')?.value || 'todos').toLowerCase();
+
+  return (allReservas || []).filter(item => {
+    const estadoItem = (item.estado || 'pendiente').toLowerCase();
+    if (estadoFiltro !== 'todos' && estadoItem !== estadoFiltro) {
+      return false;
+    }
+
+    if (!texto) return true;
+
+    const ordenEdificio = String(item.numero_orden_edificio ?? item.id ?? '').toLowerCase();
+    const idSistema = String(item.id ?? '').toLowerCase();
+    const apto = String(item.habitacion_numero || item.habitacion_id || '').toLowerCase();
+    const titular = String(item.cliente_nombre || item.huesped_nombre || '').toLowerCase();
+    const documento = String(item.cliente_documento || item.documento || '').toLowerCase();
+    const boleta = String(item.boleta || '').toLowerCase();
+
+    return (
+      ordenEdificio.includes(texto) ||
+      idSistema.includes(texto) ||
+      apto.includes(texto) ||
+      titular.includes(texto) ||
+      documento.includes(texto) ||
+      boleta.includes(texto)
+    );
+  });
+}
+
+const filtrarHistorialReservas = debounce(() => {
+  renderTablaHistorial(obtenerReservasFiltradas());
+}, 180);
+
+function exportarReservasCSV() {
+  const lista = obtenerReservasFiltradas();
+  if (lista.length === 0) {
+    alert('No hay reservas para exportar con los filtros actuales.');
+    return;
+  }
+
+  const edificio = (localStorage.getItem('edificio_nombre') || 'Edificio').replace(/\s+/g, '_');
+  const fecha = new Date().toISOString().split('T')[0];
+
+  const encabezados = [
+    'Registro Edificio #',
+    'ID Sistema',
+    'Apartamento',
+    'Titular',
+    'Documento',
+    'Manilla Titular',
+    'Boleta',
+    'Entrada',
+    'Salida',
+    'Estado',
+    'Vehículo',
+    'Placa'
+  ];
+
+  const filas = lista.map(r => [
+    r.numero_orden_edificio ?? r.id ?? '',
+    r.id ?? '',
+    r.habitacion_numero || r.habitacion_id || '',
+    r.cliente_nombre || r.huesped_nombre || '',
+    r.cliente_documento || r.documento || '',
+    r.manilla_titular || '',
+    r.boleta || '',
+    r.fecha_entrada ? r.fecha_entrada.split('T')[0] : '',
+    r.fecha_salida ? r.fecha_salida.split('T')[0] : '',
+    r.estado || '',
+    r.vehiculo || 'NO',
+    r.placa || ''
+  ]);
+
+  exportarACSV(`Reservas_${edificio}_${fecha}.csv`, encabezados, filas);
+}
+
 async function loadHistorialReservas() {
   const tbody = document.getElementById('historial-list');
   if (!tbody) return;
 
+  asegurarBarraHerramientasReservas();
   tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: #666;">Cargando reservas...</td></tr>`;
 
   try {
-    const res = await authFetch(`${API_URL}/reservas?_=${Date.now()}`, {
+    const res = await authFetch(`${API_URL}/reservas?limit=200&_=${Date.now()}`, {
       cache: 'no-store'
     });
 
@@ -1815,7 +2138,7 @@ async function loadHistorialReservas() {
       const reservas = Array.isArray(data) ? data : (data.data || data.reservas || []);
       allReservas = reservas;
       loadedSections.add('reservas');
-      renderTablaHistorial(reservas);
+      renderTablaHistorial(obtenerReservasFiltradas());
     }
   } catch (err) {
     if (err.message !== 'Sesión expirada') {
@@ -1829,7 +2152,7 @@ function renderTablaHistorial(lista) {
   if (!tbody) return;
 
   if (lista.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: #666;">No hay reservas registradas en el sistema.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: #666;">No se encontraron reservas con los criterios seleccionados.</td></tr>`;
     return;
   }
 
@@ -1839,17 +2162,31 @@ function renderTablaHistorial(lista) {
 
     if (estado === 'ocupada' || estado === 'confirmada') {
       estadoBadge = '<span style="background:#28a745; color:white; padding:4px 8px; border-radius:12px; font-weight:bold; font-size:12px;">Ocupada</span>';
+    } else if (estado === 'finalizada') {
+      estadoBadge = '<span style="background:#6c757d; color:white; padding:4px 8px; border-radius:12px; font-weight:bold; font-size:12px;">Finalizada</span>';
+    } else if (estado === 'cancelada') {
+      estadoBadge = '<span style="background:#dc3545; color:white; padding:4px 8px; border-radius:12px; font-weight:bold; font-size:12px;">Cancelada</span>';
     }
 
     const cliente = item.cliente_nombre || item.huesped_nombre || 'Sin cliente asignado';
+    const docCliente = item.cliente_documento || item.documento || '';
     const numeroHabitacion = item.habitacion_numero || item.habitacion_id || 'N/A';
+    const ordenEdificio = item.numero_orden_edificio ?? item.id;
+    const boletaInfo = item.boleta ? ` · Boleta #${item.boleta}` : '';
     const fechaEntrada = item.fecha_entrada ? item.fecha_entrada.split('T')[0] : 'N/A';
     const fechaSalida = item.fecha_salida ? item.fecha_salida.split('T')[0] : 'N/A';
 
     return `
       <tr>
-        <td><strong>Apto ${numeroHabitacion}</strong></td>
-        <td>${cliente}</td>
+        <td>
+          <span style="background:#1a365d; color:white; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:bold;">Reg #${ordenEdificio}</span><br>
+          <strong>Apto ${numeroHabitacion}</strong><br>
+          <small style="color:#666;">ID: ${item.id}${boletaInfo}</small>
+        </td>
+        <td>
+          <strong>${cliente}</strong>
+          ${docCliente ? `<br><small style="color:#666;">Doc: ${docCliente}</small>` : ''}
+        </td>
         <td>
           <button onclick="abrirModalGestionAcompanantes(${item.id}, '${numeroHabitacion}')" style="background:#6f42c1; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">
             👥 Acompañantes / Manillas
@@ -1940,7 +2277,83 @@ function logout() {
   resetToLoginScreen();
 }
 
-// --- LÓGICA DE GESTIÓN DE VISITAS Y PERSONAL (CON PESTAÑAS Y ESCÁNER DESGLOSADO) ---
+// --- LÓGICA DE GESTIÓN DE VISITAS Y PERSONAL (CON PESTAÑAS, ESCÁNER Y EXPORTACIÓN) ---
+
+function asegurarBotonExportarVisitas() {
+  const searchInput = document.getElementById('search-visitas-input');
+  if (!searchInput || document.getElementById('btn-exportar-visitas')) return;
+
+  const btn = document.createElement('button');
+  btn.id = 'btn-exportar-visitas';
+  btn.type = 'button';
+  btn.innerText = '📊 Exportar Visitas CSV';
+  btn.style.cssText = 'background:#28a745; color:white; border:none; padding:8px 12px; border-radius:5px; cursor:pointer; font-weight:bold; font-size:12px; margin-left:8px;';
+  btn.onclick = exportarVisitasCSV;
+  searchInput.parentNode.insertBefore(btn, searchInput.nextSibling);
+}
+
+function obtenerVisitasFiltradas() {
+  let datos = allVisitas || [];
+
+  if (pestanaVisitasActiva === 'empleado') {
+    datos = datos.filter(item => item.tipo === 'empleado');
+  } else if (pestanaVisitasActiva === 'visitante') {
+    datos = datos.filter(item => item.tipo === 'visitante');
+  }
+
+  const textoBusqueda = (document.getElementById('search-visitas-input')?.value || '').toLowerCase();
+  if (textoBusqueda) {
+    datos = datos.filter(item => {
+      const nom = (item.nombre || '').toLowerCase();
+      const doc = (item.documento || '').toLowerCase();
+      const apt = (item.apartamento || '').toLowerCase();
+      return nom.includes(textoBusqueda) || doc.includes(textoBusqueda) || apt.includes(textoBusqueda);
+    });
+  }
+
+  return datos;
+}
+
+function exportarVisitasCSV() {
+  const datos = obtenerVisitasFiltradas();
+  if (datos.length === 0) {
+    alert('No hay registros de visitas o personal para exportar.');
+    return;
+  }
+
+  const edificio = (localStorage.getItem('edificio_nombre') || 'Edificio').replace(/\s+/g, '_');
+  const fecha = new Date().toISOString().split('T')[0];
+
+  const encabezados = [
+    'Tipo',
+    'Apartamento',
+    'Nombre Completo',
+    'Tipo Doc',
+    'Documento',
+    'Rol / Detalle',
+    'Autorización',
+    'Estado',
+    'Fecha',
+    'Hora Entrada',
+    'Hora Salida'
+  ];
+
+  const filas = datos.map(item => [
+    item.tipo || '',
+    item.apartamento || '',
+    item.nombre || '',
+    item.tipo_doc || '',
+    item.documento || '',
+    `${item.rol || ''} ${item.detalles ? '- ' + item.detalles : ''}`.trim(),
+    item.autorizacion || '',
+    item.estado || '',
+    item.creado_en ? item.creado_en.split('T')[0] : '',
+    item.hora_entrada ? new Date(item.hora_entrada).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : '',
+    item.hora_salida ? new Date(item.hora_salida).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : ''
+  ]);
+
+  exportarACSV(`Visitas_Personal_${edificio}_${fecha}.csv`, encabezados, filas);
+}
 
 function cambiarPestanaVisitas(tipo) {
   pestanaVisitasActiva = tipo;
@@ -2088,110 +2501,116 @@ function procesarEscaneoCedulaPersonal(rawText, prefijo) {
 async function guardarRegistroEmpleado(event) {
   event.preventDefault();
 
-  const apellido1 = document.getElementById('emp-apellido1').value.trim();
-  const apellido2 = document.getElementById('emp-apellido2').value.trim();
-  const nombre1 = document.getElementById('emp-nombre1').value.trim();
-  const nombre2 = document.getElementById('emp-nombre2').value.trim();
+  await ejecutarConBloqueoBoton(event, '⏳ Guardando...', async () => {
+    const apellido1 = document.getElementById('emp-apellido1').value.trim();
+    const apellido2 = document.getElementById('emp-apellido2').value.trim();
+    const nombre1 = document.getElementById('emp-nombre1').value.trim();
+    const nombre2 = document.getElementById('emp-nombre2').value.trim();
 
-  const nombreCompleto = `${nombre1} ${nombre2 ? nombre2 + ' ' : ''}${apellido1} ${apellido2 ? apellido2 : ''}`.trim();
+    const nombreCompleto = `${nombre1} ${nombre2 ? nombre2 + ' ' : ''}${apellido1} ${apellido2 ? apellido2 : ''}`.trim();
 
-  const nuevoRegistro = {
-    tipo: 'empleado',
-    apartamento: document.getElementById('emp-apto').value,
-    tipo_doc: document.getElementById('emp-tipo-doc').value,
-    documento: document.getElementById('emp-doc').value.trim(),
-    nombre: nombreCompleto,
-    primer_nombre: nombre1,
-    segundo_nombre: nombre2 || null,
-    primer_apellido: apellido1,
-    segundo_apellido: apellido2 || null,
-    detalles: document.getElementById('emp-detalles').value.trim(),
-    rol: document.getElementById('emp-rol').value,
-    autorizacion: 'Autorizado',
-    foto: document.getElementById('emp-foto-input').value
-  };
+    const nuevoRegistro = {
+      tipo: 'empleado',
+      apartamento: document.getElementById('emp-apto').value,
+      tipo_doc: document.getElementById('emp-tipo-doc').value,
+      documento: document.getElementById('emp-doc').value.trim(),
+      nombre: nombreCompleto,
+      primer_nombre: nombre1,
+      segundo_nombre: nombre2 || null,
+      primer_apellido: apellido1,
+      segundo_apellido: apellido2 || null,
+      detalles: document.getElementById('emp-detalles').value.trim(),
+      rol: document.getElementById('emp-rol').value,
+      autorizacion: 'Autorizado',
+      foto: document.getElementById('emp-foto-input').value
+    };
 
-  try {
-    const res = await authFetch(`${API_URL}/visitas`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(nuevoRegistro)
-    });
+    try {
+      const res = await authFetch(`${API_URL}/visitas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nuevoRegistro)
+      });
 
-    if (res.ok) {
-      cerrarModalEmpleado();
-      await cargarVisitasDesdeServidor();
-      alert('¡Entrada de personal registrada con éxito en la base de datos!');
-    } else {
-      const data = await res.json();
-      alert('Error: ' + (data.error || 'No se pudo registrar el ingreso'));
+      if (res.ok) {
+        cerrarModalEmpleado();
+        await cargarVisitasDesdeServidor();
+        alert('¡Entrada de personal registrada con éxito en la base de datos!');
+      } else {
+        const data = await res.json();
+        alert('Error: ' + (data.error || 'No se pudo registrar el ingreso'));
+      }
+    } catch (err) {
+      if (err.message !== 'Sesión expirada') {
+        alert('Error de conexión con el servidor.');
+      }
     }
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      alert('Error de conexión con el servidor.');
-    }
-  }
+  });
 }
 
 async function guardarRegistroVisitante(event) {
   event.preventDefault();
-  const autorizacion = document.getElementById('vis-autorizacion').value;
 
-  const apellido1 = document.getElementById('vis-apellido1').value.trim();
-  const apellido2 = document.getElementById('vis-apellido2').value.trim();
-  const nombre1 = document.getElementById('vis-nombre1').value.trim();
-  const nombre2 = document.getElementById('vis-nombre2').value.trim();
+  await ejecutarConBloqueoBoton(event, '⏳ Guardando...', async () => {
+    const autorizacion = document.getElementById('vis-autorizacion').value;
 
-  const nombreCompleto = `${nombre1} ${nombre2 ? nombre2 + ' ' : ''}${apellido1} ${apellido2 ? apellido2 : ''}`.trim();
+    const apellido1 = document.getElementById('vis-apellido1').value.trim();
+    const apellido2 = document.getElementById('vis-apellido2').value.trim();
+    const nombre1 = document.getElementById('vis-nombre1').value.trim();
+    const nombre2 = document.getElementById('vis-nombre2').value.trim();
 
-  const nuevoRegistro = {
-    tipo: 'visitante',
-    apartamento: document.getElementById('vis-apto').value,
-    tipo_doc: document.getElementById('vis-tipo-doc').value,
-    documento: document.getElementById('vis-doc').value.trim(),
-    nombre: nombreCompleto,
-    primer_nombre: nombre1,
-    segundo_nombre: nombre2 || null,
-    primer_apellido: apellido1,
-    segundo_apellido: apellido2 || null,
-    detalles: 'Visita temporal a apartamento',
-    rol: 'Visitante',
-    autorizacion: autorizacion,
-    foto: document.getElementById('vis-foto-input').value
-  };
+    const nombreCompleto = `${nombre1} ${nombre2 ? nombre2 + ' ' : ''}${apellido1} ${apellido2 ? apellido2 : ''}`.trim();
 
-  try {
-    const res = await authFetch(`${API_URL}/visitas`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(nuevoRegistro)
-    });
+    const nuevoRegistro = {
+      tipo: 'visitante',
+      apartamento: document.getElementById('vis-apto').value,
+      tipo_doc: document.getElementById('vis-tipo-doc').value,
+      documento: document.getElementById('vis-doc').value.trim(),
+      nombre: nombreCompleto,
+      primer_nombre: nombre1,
+      segundo_nombre: nombre2 || null,
+      primer_apellido: apellido1,
+      segundo_apellido: apellido2 || null,
+      detalles: 'Visita temporal a apartamento',
+      rol: 'Visitante',
+      autorizacion: autorizacion,
+      foto: document.getElementById('vis-foto-input').value
+    };
 
-    if (res.ok) {
-      cerrarModalVisitante();
-      await cargarVisitasDesdeServidor();
-      if (autorizacion === 'Autorizado') {
-        alert('¡Visitante registrado con éxito!');
-      } else if (autorizacion === 'Pendiente') {
-        alert('Visitante registrado en estado Pendiente.');
+    try {
+      const res = await authFetch(`${API_URL}/visitas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nuevoRegistro)
+      });
+
+      if (res.ok) {
+        cerrarModalVisitante();
+        await cargarVisitasDesdeServidor();
+        if (autorizacion === 'Autorizado') {
+          alert('¡Visitante registrado con éxito!');
+        } else if (autorizacion === 'Pendiente') {
+          alert('Visitante registrado en estado Pendiente.');
+        } else {
+          alert('Se registró el acceso como Rechazado.');
+        }
       } else {
-        alert('Se registró el acceso como Rechazado.');
+        const data = await res.json();
+        alert('Error: ' + (data.error || 'No se pudo registrar el visitante'));
       }
-    } else {
-      const data = await res.json();
-      alert('Error: ' + (data.error || 'No se pudo registrar el visitante'));
+    } catch (err) {
+      if (err.message !== 'Sesión expirada') {
+        alert('Error de conexión con el servidor.');
+      }
     }
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      alert('Error de conexión con el servidor.');
-    }
-  }
+  });
 }
 
 async function cargarVisitasDesdeServidor() {
   const tbody = document.getElementById('tabla-visitas-personal');
   if (!tbody) return;
 
+  asegurarBotonExportarVisitas();
   tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #666;">Cargando registros de visitas...</td></tr>`;
 
   try {
@@ -2222,23 +2641,7 @@ function renderTablaVisitas() {
     return;
   }
 
-  let datos = allVisitas;
-
-  if (pestanaVisitasActiva === 'empleado') {
-    datos = datos.filter(item => item.tipo === 'empleado');
-  } else if (pestanaVisitasActiva === 'visitante') {
-    datos = datos.filter(item => item.tipo === 'visitante');
-  }
-
-  const textoBusqueda = (document.getElementById('search-visitas-input')?.value || '').toLowerCase();
-  if (textoBusqueda) {
-    datos = datos.filter(item => {
-      const nom = (item.nombre || '').toLowerCase();
-      const doc = (item.documento || '').toLowerCase();
-      const apt = (item.apartamento || '').toLowerCase();
-      return nom.includes(textoBusqueda) || doc.includes(textoBusqueda) || apt.includes(textoBusqueda);
-    });
-  }
+  const datos = obtenerVisitasFiltradas();
 
   if (datos.length === 0) {
     tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #666;">No se encontraron registros con los filtros actuales.</td></tr>`;
@@ -2350,7 +2753,7 @@ const filtrarVisitasPersonal = debounce(() => {
   renderTablaVisitas();
 }, 200);
 
-// --- REPORTES GERENCIALES ---
+// --- REPORTES GERENCIALES & AUDITORÍA ---
 
 async function cargarReportesDashboard() {
   try {
@@ -2385,6 +2788,58 @@ async function cargarReportesDashboard() {
   } catch (err) {
     if (err.message !== 'Sesión expirada') {
       console.error('Error al cargar reportes en la interfaz:', err);
+    }
+  }
+}
+
+async function cargarAuditoriaLogs() {
+  const role = (localStorage.getItem('user_role') || '').toLowerCase();
+  if (role !== 'admin' && role !== 'administrador') return;
+
+  const tbody = document.getElementById('tabla-auditoria') || document.getElementById('lista-auditoria-logs');
+  if (!tbody) return;
+
+  const cols = tbody.id === 'tabla-auditoria' ? 5 : 4;
+  tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:12px; text-align:center; color:#666;">Cargando bitácora...</td></tr>`;
+
+  try {
+    const res = await authFetch(`${API_URL}/auditoria?limit=100`);
+    if (!res.ok) return;
+    const logs = await res.json();
+    const lista = Array.isArray(logs) ? logs : (logs.logs || logs.data || []);
+
+    if (lista.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:12px; text-align:center; color:#666;">Aún no hay movimientos auditados en este edificio.</td></tr>`;
+      return;
+    }
+
+    const e = escaparHtmlVisitas;
+    tbody.innerHTML = lista.map(l => {
+      const fecha = l.creado_en ? new Date(l.creado_en).toLocaleString('es-CO') : '—';
+      if (cols === 5) {
+        const rol = l.usuario_rol ? ` (${l.usuario_rol})` : '';
+        return `
+          <tr>
+            <td style="padding:8px; white-space:nowrap;">${e(fecha)}</td>
+            <td style="padding:8px;"><strong>${e(l.usuario_nombre || 'Sistema')}</strong>${e(rol)}</td>
+            <td style="padding:8px;">${e(l.modulo || 'General')}</td>
+            <td style="padding:8px;"><span style="background:#ebf8ff; color:#2b6cb0; padding:2px 6px; border-radius:4px; font-weight:bold;">${e(l.accion)}</span></td>
+            <td style="padding:8px;">${e(l.detalle || '')}</td>
+          </tr>
+        `;
+      }
+      return `
+        <tr style="border-bottom:1px solid #edf2f7;">
+          <td style="padding:8px; white-space:nowrap;">${e(fecha)}</td>
+          <td style="padding:8px;"><strong>${e(l.usuario_nombre || 'Sistema')}</strong><br><small style="color:#666;">${e(l.usuario_rol || '')}</small></td>
+          <td style="padding:8px;"><span style="background:#ebf8ff; color:#2b6cb0; padding:2px 6px; border-radius:4px; font-weight:bold;">${e(l.accion)}</span></td>
+          <td style="padding:8px;">${e(l.detalle || '')}</td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al cargar bitácora de auditoría:', err);
     }
   }
 }
