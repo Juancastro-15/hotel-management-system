@@ -13,13 +13,13 @@ const {
 router.get('/', verificarToken, obtenerHabitaciones);
 router.get('/:id', verificarToken, obtenerHabitacionPorId);
 
-router.post('/', verificarToken, verificarRol(['admin']), crearHabitacion);
-router.delete('/:id', verificarToken, verificarRol(['admin']), eliminarHabitacion);
+router.post('/', verificarToken, verificarRol(['admin', 'administrador']), crearHabitacion);
+router.delete('/:id', verificarToken, verificarRol(['admin', 'administrador']), eliminarHabitacion);
 
 router.put(
   '/:id',
   verificarToken,
-  verificarRol(['admin', 'recepcionista', 'operador', 'propietario']),
+  verificarRol(['admin', 'administrador', 'recepcionista', 'operador', 'propietario']),
   actualizarHabitacion
 );
 

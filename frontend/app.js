@@ -3,6 +3,7 @@ const API_URL = 'https://hotel-management-system-dun5.onrender.com/api';
 let allRooms = [];
 let allUsers = [];
 let allVisitas = [];
+let allReservas = [];
 let manillasDisponiblesCache = [];
 let pestanaVisitasActiva = 'todos';
 let loadedSections = new Set();
@@ -31,6 +32,7 @@ function resetToLoginScreen(message = '') {
   allRooms = [];
   allUsers = [];
   allVisitas = [];
+  allReservas = [];
   manillasDisponiblesCache = [];
   loadedSections.clear();
 
@@ -186,6 +188,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
       document.getElementById('login-error').innerText = '';
       loadedSections.clear();
       allVisitas = [];
+      allReservas = [];
       showDashboard();
     } else {
       document.getElementById('login-error').innerText = data.mensaje || 'Error al ingresar';
@@ -841,7 +844,9 @@ function procesarEscaneoCedula(textoRaw, target) {
 
 async function obtenerManillasDisponibles() {
   try {
-    const res = await authFetch(`${API_URL}/inventario/manillas`);
+    const res = await authFetch(`${API_URL}/inventario/manillas?_=${Date.now()}`, {
+      cache: 'no-store'
+    });
     if (res.ok) {
       const data = await res.json();
       return data
@@ -1181,20 +1186,59 @@ async function cargarOcupantesActuales(reservaId) {
   const tbody = document.getElementById('tabla-ocupantes-actuales');
   if (!tbody) return;
 
-  tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #666;">Cargando acompañantes...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #666;">Cargando ocupantes...</td></tr>';
+
+  const reserva = allReservas.find(r => String(r.id) === String(reservaId));
+  let filaTitular = '';
+
+  if (reserva) {
+    const nombreTitular = reserva.cliente_nombre || reserva.huesped_nombre || 'Titular sin nombre';
+    const tipoDocTitular = reserva.tipo_documento_titular || reserva.cliente_tipo_documento || 'CC';
+    const docTitular = reserva.cliente_documento || reserva.documento || 'N/A';
+    const manillaTitular = reserva.manilla_titular || 'N/A';
+    const telTitular = reserva.cliente_telefono || reserva.telefono || '';
+    const extraInfo = [
+      telTitular ? `Tel: ${telTitular}` : '',
+      reserva.boleta ? `Boleta: ${reserva.boleta}` : '',
+      reserva.vehiculo === 'SI' ? `Vehículo${reserva.placa ? ` (${reserva.placa})` : ''}` : ''
+    ].filter(Boolean).join(' · ');
+
+    const fotoTitularHtml = reserva.foto_titular
+      ? `<img src="${reserva.foto_titular}" onclick="verFotoCompleta('${reserva.foto_titular}')" style="width:38px; height:38px; border-radius:50%; object-fit:cover; border:2px solid #28a745; cursor:pointer;" title="Clic para ampliar foto del titular">`
+      : '<span style="color:#999; font-size:11px;">Sin foto</span>';
+
+    filaTitular = `
+      <tr style="background: #f0fdf4;">
+        <td>
+          <span style="background:#28a745; color:white; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:bold; display:inline-block; margin-bottom:2px;">👑 TITULAR</span><br>
+          <strong>${tipoDocTitular} ${docTitular}</strong>
+        </td>
+        <td><strong style="color: #28a745;">📿 #${manillaTitular}</strong></td>
+        <td>
+          <strong>${nombreTitular}</strong>
+          ${extraInfo ? `<br><small style="color:#555;">${extraInfo}</small>` : ''}
+        </td>
+        <td>—</td>
+        <td>${reserva.cliente_pais || 'COLOMBIA'}</td>
+        <td>${fotoTitularHtml}</td>
+      </tr>
+    `;
+  }
 
   try {
-    const res = await authFetch(`${API_URL}/reservas/${reservaId}/acompanantes`);
+    const res = await authFetch(`${API_URL}/reservas/${reservaId}/acompanantes?_=${Date.now()}`, {
+      cache: 'no-store'
+    });
 
     if (res.ok) {
       const ocupantes = await res.json();
 
-      if (!ocupantes || ocupantes.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #666;">No hay acompañantes adicionales registrados.</td></tr>';
+      if ((!ocupantes || ocupantes.length === 0) && !filaTitular) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #666;">No hay ocupantes registrados.</td></tr>';
         return;
       }
 
-      tbody.innerHTML = ocupantes.map(o => {
+      const filasAcomp = (ocupantes || []).map(o => {
         const fotoMini = o.foto
           ? `<img src="${o.foto}" onclick="verFotoCompleta('${o.foto}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #007bff; cursor:pointer;" title="Clic para ampliar foto">`
           : '<span style="color:#999; font-size:11px;">Sin foto</span>';
@@ -1210,13 +1254,15 @@ async function cargarOcupantesActuales(reservaId) {
           </tr>
         `;
       }).join('');
+
+      tbody.innerHTML = filaTitular + filasAcomp;
     } else {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">No se pudo cargar la lista de acompañantes.</td></tr>';
+      tbody.innerHTML = filaTitular || '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">No se pudo cargar la lista de acompañantes.</td></tr>';
     }
   } catch (err) {
     if (err.message !== 'Sesión expirada') {
       console.error('Error al obtener acompañantes:', err);
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">Error de conexión con el servidor.</td></tr>';
+      tbody.innerHTML = filaTitular || '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">Error de conexión con el servidor.</td></tr>';
     }
   }
 }
@@ -1596,91 +1642,6 @@ async function cargarManillas() {
   }
 }
 
-async function cargarInventario() {
-  loadedSections.add('inventario');
-  await Promise.all([
-    cargarBoletas(),
-    cargarManillas(),
-    cargarSelectHabitaciones()
-  ]);
-}
-
-async function cargarBoletas() {
-  const tbody = document.getElementById('lista-boletas');
-  if (!tbody) return;
-
-  try {
-    const res = await authFetch(`${API_URL}/inventario/boletas`);
-
-    if (res.ok) {
-      const data = await res.json();
-
-      if (data.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #666; padding: 15px;">No hay boletas registradas.</td></tr>`;
-        return;
-      }
-
-      tbody.innerHTML = data.map(b => {
-        const estadoBadge = b.usada
-          ? '<span style="background:#dc3545; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Usada</span>'
-          : '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Disponible</span>';
-
-        const habitacionTexto = b.numero_habitacion ? `Apto ${b.numero_habitacion}` : `ID: ${b.habitacion_id}`;
-
-        return `
-          <tr>
-            <td><strong>${b.numero_boleta}</strong></td>
-            <td>${habitacionTexto}</td>
-            <td>${estadoBadge}</td>
-          </tr>
-        `;
-      }).join('');
-    }
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      console.error('Error al cargar boletas:', err);
-    }
-  }
-}
-
-async function cargarManillas() {
-  const tbody = document.getElementById('lista-manillas');
-  if (!tbody) return;
-
-  try {
-    const res = await authFetch(`${API_URL}/inventario/manillas`);
-
-    if (res.ok) {
-      const data = await res.json();
-
-      if (data.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #666; padding: 15px;">No hay manillas registradas.</td></tr>`;
-        return;
-      }
-
-      tbody.innerHTML = data.map(m => {
-        const estadoLower = (m.estado || 'libre').toLowerCase();
-        let estadoBadge = '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Libre</span>';
-
-        if (estadoLower === 'asignada' || estadoLower === 'ocupada') {
-          estadoBadge = '<span style="background:#17a2b8; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Asignada</span>';
-        }
-
-        return `
-          <tr>
-            <td><strong>${m.codigo_manilla}</strong></td>
-            <td>${estadoBadge}</td>
-          </tr>
-        `;
-      }).join('');
-    }
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      console.error('Error al cargar manillas:', err);
-    }
-  }
-}
-
 function openCheckInModal(roomId, numero) {
   document.getElementById('checkin-room-id').value = roomId;
   document.getElementById('checkin-room-title').innerText = `Informar Próxima Reserva - Apto ${numero}`;
@@ -1845,11 +1806,14 @@ async function loadHistorialReservas() {
   tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: #666;">Cargando reservas...</td></tr>`;
 
   try {
-    const res = await authFetch(`${API_URL}/reservas`);
+    const res = await authFetch(`${API_URL}/reservas?_=${Date.now()}`, {
+      cache: 'no-store'
+    });
 
     if (res.ok) {
       const data = await res.json();
       const reservas = Array.isArray(data) ? data : (data.data || data.reservas || []);
+      allReservas = reservas;
       loadedSections.add('reservas');
       renderTablaHistorial(reservas);
     }

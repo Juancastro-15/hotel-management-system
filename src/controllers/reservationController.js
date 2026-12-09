@@ -9,11 +9,12 @@ const obtenerReservas = async (req, res) => {
     const offset = (paginaNum - 1) * limiteNum;
 
     let query = `
-      SELECT r.id, r.fecha_entrada, r.fecha_salida, r.estado, r.total, r.created_at,
+      SELECT r.id, r.numero_orden_edificio, r.fecha_entrada, r.fecha_salida, r.estado, r.total, r.created_at,
              r.boleta, r.vehiculo, r.placa, r.observaciones,
              r.manilla_titular, r.tipo_documento_titular, r.foto_titular, r.edificio_id,
              u.id AS usuario_id, u.nombre AS usuario_nombre,
-             c.id AS cliente_id, c.nombre AS cliente_nombre, c.documento AS cliente_documento, c.telefono AS cliente_telefono,
+             c.id AS cliente_id, c.nombre AS cliente_nombre, c.documento AS cliente_documento,
+             c.telefono AS cliente_telefono, c.pais AS cliente_pais,
              h.id AS habitacion_id, h.numero AS habitacion_numero, h.tipo AS habitacion_tipo, h.precio_noche
       FROM reservas r
       LEFT JOIN usuarios u ON r.usuario_id = u.id
@@ -159,6 +160,20 @@ const crearReserva = async (req, res) => {
       });
     }
 
+    // Bloquea las filas del edificio en la transacción para calcular el correlativo exclusivo de forma segura
+    await client.query(
+      'SELECT id FROM reservas WHERE edificio_id = $1 FOR UPDATE',
+      [edificioFinalId]
+    );
+
+    const ordenQuery = await client.query(
+      `SELECT COALESCE(MAX(numero_orden_edificio), 0) + 1 AS siguiente_orden
+       FROM reservas
+       WHERE edificio_id = $1`,
+      [edificioFinalId]
+    );
+    const numeroOrdenEdificio = parseInt(ordenQuery.rows[0].siguiente_orden, 10);
+
     const precioNoche = parseFloat(habitacion.precio_noche || habitacion.precio || 0);
     const total = totalReq !== undefined && totalReq !== null && totalReq !== '' ? parseFloat(totalReq) : (diffDays * precioNoche);
     const estadoFinal = estadoReq || 'ocupada';
@@ -167,13 +182,13 @@ const crearReserva = async (req, res) => {
       `INSERT INTO reservas (
         usuario_id, cliente_id, habitacion_id, fecha_entrada, fecha_salida,
         estado, total, boleta, vehiculo, placa, observaciones,
-        manilla_titular, tipo_documento_titular, foto_titular, edificio_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *`,
+        manilla_titular, tipo_documento_titular, foto_titular, edificio_id, numero_orden_edificio
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *`,
       [
         usuario_id, cliente_id, habitacion_id, fecha_entrada, fecha_salida,
         estadoFinal, total, numeroBoleta, vehiculo || 'NO', placa || '',
         observaciones || '', manilla_titular || '', tipo_documento_titular || 'CC', foto_titular || '',
-        edificioFinalId
+        edificioFinalId, numeroOrdenEdificio
       ]
     );
 
@@ -339,6 +354,17 @@ const agregarAcompananteReserva = async (req, res) => {
     }
 
     const edificioFinalId = reservaRes.rows[0].edificio_id || edificioId;
+
+    if (manilla && edificioFinalId) {
+      const manillaRes = await client.query(
+        `SELECT estado FROM manillas WHERE codigo_manilla = $1 AND edificio_id = $2 FOR UPDATE`,
+        [manilla, edificioFinalId]
+      );
+      if (manillaRes.rows.length > 0 && (manillaRes.rows[0].estado || '').toLowerCase() !== 'libre') {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: `La manilla #${manilla} ya se encuentra asignada o no está libre.` });
+      }
+    }
 
     const query = `
       INSERT INTO acompanantes (reserva_id, nombres, apellidos, tipo_documento, documento, codigo_manilla, edad, pais, ciudad, foto)

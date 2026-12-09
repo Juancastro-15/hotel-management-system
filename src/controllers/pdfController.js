@@ -7,8 +7,8 @@ const generarComprobantePDF = async (req, res) => {
 
   try {
     let queryReserva = `
-      SELECT r.id, r.fecha_entrada, r.fecha_salida, r.estado, r.total, r.boleta, r.created_at,
-             r.vehiculo, r.placa, r.observaciones, r.edificio_id,
+      SELECT r.id, r.numero_orden_edificio, r.fecha_entrada, r.fecha_salida, r.estado, r.total, r.boleta, r.created_at,
+             r.vehiculo, r.placa, r.observaciones, r.edificio_id, r.manilla_titular,
              h.numero AS apto_numero, h.tipo AS habitacion_tipo,
              c.nombre AS titular_nombre, c.documento AS titular_doc, c.telefono AS titular_tel,
              c.email AS titular_email, c.pais AS titular_pais, c.ciudad AS titular_ciudad,
@@ -70,10 +70,11 @@ const generarComprobantePDF = async (req, res) => {
     doc.fontSize(14).fillColor(primaryColor).font('Helvetica-Bold').text(nombreEdificio, 30, 25);
     doc.fontSize(8.5).fillColor(accentColor).font('Helvetica').text('Cartagena - Control de Accesos y Estancias', 30, 42);
 
+    const ordenMostrar = reserva.numero_orden_edificio ?? reserva.id;
     doc.fontSize(9).fillColor('#000').font('Helvetica-Bold')
-      .text(`REGISTRO N° : ${reserva.id}`, 550, 25, { width: 212, align: 'right' })
+      .text(`REGISTRO N° : ${ordenMostrar}  (ID: ${reserva.id})`, 520, 25, { width: 242, align: 'right' })
       .font('Helvetica').fontSize(8.5)
-      .text(`Emisión: ${new Date().toLocaleDateString('es-CO')}`, 550, 38, { width: 212, align: 'right' });
+      .text(`Emisión: ${new Date().toLocaleDateString('es-CO')}`, 520, 38, { width: 242, align: 'right' });
 
     doc.strokeColor(borderColor).lineWidth(1).moveTo(30, 58).lineTo(762, 58).stroke();
 
@@ -102,23 +103,28 @@ const generarComprobantePDF = async (req, res) => {
     let rowTop = tableTop + 20;
     doc.font('Helvetica').fontSize(8).fillColor(textColor);
 
+    const manillaTitularLabel = reserva.manilla_titular ? `#${reserva.manilla_titular}` : 'TITULAR';
+
     const listaOcupantes = [
       {
         documento: reserva.titular_doc || 'N/A',
-        codigo_manilla: 'TITULAR',
+        codigo_manilla: manillaTitularLabel,
         edad: '-',
         procedencia: `${reserva.titular_ciudad ? reserva.titular_ciudad + ', ' : ''}${reserva.titular_pais || 'COLOMBIA'}`,
         nombre_completo: reserva.titular_nombre || 'Titular',
         rol: 'Huésped Titular'
       },
-      ...acompanantes.map(a => ({
-        documento: a.documento || 'N/A',
-        codigo_manilla: a.codigo_manilla || a.manilla || 'N/A',
-        edad: a.edad || '-',
-        procedencia: `${a.ciudad ? a.ciudad + ', ' : ''}${a.pais || 'COLOMBIA'}`,
-        nombre_completo: `${a.nombres || ''} ${a.apellidos || ''}`.trim(),
-        rol: 'Acompañante'
-      }))
+      ...acompanantes.map(a => {
+        const codManilla = a.codigo_manilla || a.manilla;
+        return {
+          documento: a.documento || 'N/A',
+          codigo_manilla: codManilla ? `#${codManilla}` : 'N/A',
+          edad: a.edad || '-',
+          procedencia: `${a.ciudad ? a.ciudad + ', ' : ''}${a.pais || 'COLOMBIA'}`,
+          nombre_completo: `${a.nombres || ''} ${a.apellidos || ''}`.trim(),
+          rol: 'Acompañante'
+        };
+      })
     ];
 
     listaOcupantes.forEach((item, index) => {
@@ -132,7 +138,7 @@ const generarComprobantePDF = async (req, res) => {
       doc.fillColor(textColor);
       doc.text(item.documento, 35, rowTop + 6, { width: 90 });
       doc.fillColor(accentColor).font('Helvetica-Bold');
-      doc.text(item.codigo_manilla === 'TITULAR' ? 'TITULAR' : `#${item.codigo_manilla}`, 130, rowTop + 6, { width: 70 });
+      doc.text(item.codigo_manilla, 130, rowTop + 6, { width: 70 });
       doc.font('Helvetica').fillColor(textColor);
       doc.text(String(item.edad), 210, rowTop + 6, { width: 40 });
       doc.text(item.procedencia, 260, rowTop + 6, { width: 120 });
