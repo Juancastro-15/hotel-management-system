@@ -2470,19 +2470,28 @@ function openRoomModal() {
 }
 
 function openEditRoomModal(id, numero, tipo, precio, nombres, apellidos, email, celular) {
-  setElementText('modal-title', 'Editar Propiedad');
-  setElementValue('room-id-edit', id);
-  setElementValue('room-number', numero);
-  setElementValue('room-type', tipo || 'Apartamento');
-  setElementValue('room-price', precio);
-  setElementValue('owner-name', nombres);
-  setElementValue('owner-lastname', apellidos);
-  setElementValue('owner-email', email);
-  setElementValue('owner-phone', celular);
+  const setText = (elId, val) => {
+    const el = document.getElementById(elId);
+    if (el) el.innerText = val ?? '';
+  };
+  const setVal = (elId, val) => {
+    const el = document.getElementById(elId);
+    if (el) el.value = val ?? '';
+  };
+
+  setText('modal-title', 'Editar Propiedad');
+  setVal('room-id-edit', id);
+  setVal('room-number', numero);
+  setVal('room-type', tipo || 'Apartamento');
+  setVal('room-price', precio);
+  setVal('owner-name', nombres);
+  setVal('owner-lastname', apellidos);
+  setVal('owner-email', email);
+  setVal('owner-phone', celular);
 
   const modal = document.getElementById('room-modal');
   if (!modal) {
-    console.warn('No se encontró el elemento #room-modal en el DOM.');
+    console.warn('No se encontró #room-modal en el DOM.');
     return;
   }
   modal.classList.remove('hidden');
@@ -2499,18 +2508,20 @@ function closeRoomModal() {
 async function saveRoom(event) {
   event.preventDefault();
   await ejecutarConBloqueoBoton(event, 'Guardando...', async () => {
-    const idEdit = document.getElementById('room-id-edit').value;
+    const getVal = (id) => document.getElementById(id)?.value ?? '';
+
+    const idEdit = getVal('room-id-edit').trim();
     const isEditing = idEdit !== '';
     const edificio_id = localStorage.getItem('edificio_id') || null;
 
     const payload = {
-      numero: document.getElementById('room-number').value,
-      tipo: document.getElementById('room-type').value,
-      precio_noche: Number(document.getElementById('room-price').value),
-      email_propietario: document.getElementById('owner-email').value,
-      nombres_propietario: document.getElementById('owner-name').value,
-      apellidos_propietario: document.getElementById('owner-lastname').value,
-      celular_propietario: document.getElementById('owner-phone').value,
+      numero: getVal('room-number').trim(),
+      tipo: getVal('room-type').trim() || 'Apartamento',
+      precio_noche: Number(getVal('room-price')) || 0,
+      email_propietario: getVal('owner-email').trim(),
+      nombres_propietario: getVal('owner-name').trim(),
+      apellidos_propietario: getVal('owner-lastname').trim(),
+      celular_propietario: getVal('owner-phone').trim(),
       estado: 'Disponible',
       ...(edificio_id ? { edificio_id } : {})
     };
@@ -2520,7 +2531,7 @@ async function saveRoom(event) {
 
     try {
       const res = await authFetch(url, {
-        method: method,
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
@@ -2529,7 +2540,7 @@ async function saveRoom(event) {
         closeRoomModal();
         loadRooms();
       } else {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         alert('Error al guardar: ' + (data.mensaje || data.error || 'Error desconocido'));
       }
     } catch (err) {
