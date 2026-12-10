@@ -9,6 +9,130 @@ const verificarHabitacionEnEdificio = async (habitacionId, edificioId) => {
   return res.rows.length > 0;
 };
 
+const validarManilla = async (req, res) => {
+  try {
+    const codigo = String(req.query.codigo || req.query.codigo_manilla || '').trim();
+    const edificioId = req.usuario?.edificio_id || req.query.edificio_id || 1;
+
+    if (!codigo) {
+      return res.status(400).json({
+        valido: false,
+        estado_validacion: 'vacio',
+        mensaje: 'Ingresa un código de manilla para validar.'
+      });
+    }
+
+    const resultado = await db.query(
+      `SELECT id, codigo_manilla, estado, edificio_id
+       FROM manillas
+       WHERE codigo_manilla = $1 AND edificio_id = $2
+       LIMIT 1`,
+      [codigo, edificioId]
+    );
+
+    if (resultado.rows.length === 0) {
+      return res.json({
+        valido: false,
+        existe: false,
+        estado_validacion: 'no_existe',
+        estado: null,
+        mensaje: `La manilla #${codigo} no existe en el inventario de este edificio.`
+      });
+    }
+
+    const manilla = resultado.rows[0];
+    const estadoNorm = String(manilla.estado || '').toLowerCase().trim();
+    const estaLibre = estadoNorm === 'libre';
+
+    return res.json({
+      valido: estaLibre,
+      existe: true,
+      estado_validacion: estaLibre ? 'libre' : 'asignada',
+      estado: manilla.estado,
+      manilla,
+      mensaje: estaLibre
+        ? `Manilla #${codigo} disponible y lista para asignar.`
+        : `Manilla #${codigo} no disponible (estado actual: ${manilla.estado}).`
+    });
+  } catch (err) {
+    console.error('Error al validar manilla:', err);
+    res.status(500).json({ error: 'Error interno al validar la manilla.' });
+  }
+};
+
+const validarBoleta = async (req, res) => {
+  try {
+    const numeroBoleta = String(req.query.numero_boleta || req.query.boleta || '').trim();
+    const habitacionId = req.query.habitacion_id ? parseInt(req.query.habitacion_id, 10) : null;
+    const edificioId = req.usuario?.edificio_id || req.query.edificio_id || 1;
+
+    if (!numeroBoleta) {
+      return res.status(400).json({
+        valido: false,
+        estado_validacion: 'vacio',
+        mensaje: 'Ingresa un número de boleta para validar.'
+      });
+    }
+
+    const resultado = await db.query(
+      `SELECT b.id, b.numero_boleta, b.habitacion_id, b.usada, b.edificio_id, h.numero AS numero_habitacion
+       FROM boletas b
+       LEFT JOIN habitaciones h ON b.habitacion_id = h.id
+       WHERE b.numero_boleta = $1 AND b.edificio_id = $2
+       LIMIT 1`,
+      [numeroBoleta, edificioId]
+    );
+
+    if (resultado.rows.length === 0) {
+      return res.json({
+        valido: false,
+        existe: false,
+        estado_validacion: 'no_existe',
+        mensaje: `La boleta #${numeroBoleta} no existe en este edificio.`
+      });
+    }
+
+    const boleta = resultado.rows[0];
+
+    if (habitacionId && Number(boleta.habitacion_id) !== habitacionId) {
+      return res.json({
+        valido: false,
+        existe: true,
+        corresponde_apartamento: false,
+        usada: Boolean(boleta.usada),
+        estado_validacion: 'apartamento_incorrecto',
+        boleta,
+        mensaje: `La boleta #${numeroBoleta} pertenece al apartamento #${boleta.numero_habitacion || boleta.habitacion_id}, no al seleccionado.`
+      });
+    }
+
+    if (boleta.usada) {
+      return res.json({
+        valido: false,
+        existe: true,
+        corresponde_apartamento: true,
+        usada: true,
+        estado_validacion: 'usada',
+        boleta,
+        mensaje: `La boleta #${numeroBoleta} ya fue utilizada.`
+      });
+    }
+
+    return res.json({
+      valido: true,
+      existe: true,
+      corresponde_apartamento: true,
+      usada: false,
+      estado_validacion: 'disponible',
+      boleta,
+      mensaje: `Boleta #${numeroBoleta} válida y disponible para el apartamento #${boleta.numero_habitacion || boleta.habitacion_id}.`
+    });
+  } catch (err) {
+    console.error('Error al validar boleta:', err);
+    res.status(500).json({ error: 'Error interno al validar la boleta.' });
+  }
+};
+
 const crearBoleta = async (req, res) => {
   const { numero_boleta, habitacion_id } = req.body;
   const edificioId = req.usuario?.edificio_id || 1;
@@ -179,6 +303,8 @@ const obtenerManillas = async (req, res) => {
 };
 
 module.exports = {
+  validarManilla,
+  validarBoleta,
   crearBoleta,
   registrarBoletasMasivas,
   obtenerBoletas,

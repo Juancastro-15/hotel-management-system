@@ -80,7 +80,6 @@ const crearCliente = async (req, res) => {
       if (err.code !== '42703') throw err;
     }
 
-    // Fallback si la tabla clientes aún no tiene columna edificio_id
     const clienteExiste = await db.query(
       'SELECT * FROM clientes WHERE documento = $1 OR email = $2 LIMIT 1',
       [documento, emailCliente]

@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const verificarToken = require('../middlewares/authMiddleware');
 const {
+  validarManilla,
+  validarBoleta,
   crearBoleta,
   crearManilla,
   obtenerBoletas,
@@ -11,6 +13,10 @@ const {
 } = require('../controllers/inventarioController');
 
 router.use(verificarToken);
+
+// Validación visual en vivo para check-in y gestión de acompañantes
+router.get('/validar-manilla', validarManilla);
+router.get('/validar-boleta', validarBoleta);
 
 router.post('/boletas', crearBoleta);
 router.post('/boletas/masivo', registrarBoletasMasivas);

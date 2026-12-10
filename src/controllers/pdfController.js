@@ -90,17 +90,19 @@ const generarComprobantePDF = async (req, res) => {
       .text(`ENTRADA: ${fEntrada}`, 420, bandY + 7)
       .text(`SALIDA: ${fSalida}`, 590, bandY + 7);
 
-    const tableTop = bandY + 32;
-    doc.rect(30, tableTop, 732, 20).fill('#00a884');
-    doc.fillColor('#ffffff').fontSize(8).font('Helvetica-Bold')
-      .text('DOCUMENTO', 35, tableTop + 6, { width: 90 })
-      .text('MANILLA', 130, tableTop + 6, { width: 70 })
-      .text('EDAD', 210, tableTop + 6, { width: 40 })
-      .text('PROCEDENCIA', 260, tableTop + 6, { width: 120 })
-      .text('NOMBRES Y APELLIDOS', 390, tableTop + 6, { width: 220 })
-      .text('ESTADO / ROL', 620, tableTop + 6, { width: 130 });
+    const drawTableHeader = (posY) => {
+      doc.rect(30, posY, 732, 20).fill('#00a884');
+      doc.fillColor('#ffffff').fontSize(8).font('Helvetica-Bold')
+        .text('DOCUMENTO', 35, posY + 6, { width: 90 })
+        .text('MANILLA', 130, posY + 6, { width: 70 })
+        .text('EDAD', 210, posY + 6, { width: 40 })
+        .text('PROCEDENCIA', 260, posY + 6, { width: 120 })
+        .text('NOMBRES Y APELLIDOS', 390, posY + 6, { width: 220 })
+        .text('ESTADO / ROL', 620, posY + 6, { width: 130 });
+      return posY + 20;
+    };
 
-    let rowTop = tableTop + 20;
+    let rowTop = drawTableHeader(bandY + 32);
     doc.font('Helvetica').fontSize(8).fillColor(textColor);
 
     const manillaTitularLabel = reserva.manilla_titular ? `#${reserva.manilla_titular}` : 'TITULAR';
@@ -129,13 +131,13 @@ const generarComprobantePDF = async (req, res) => {
 
     listaOcupantes.forEach((item, index) => {
       if (rowTop > 430) {
-        doc.addPage();
-        rowTop = 40;
+        doc.addPage({ margin: 30, size: 'LETTER', layout: 'landscape' });
+        rowTop = drawTableHeader(40);
       }
       const bg = index % 2 === 0 ? '#ffffff' : '#f8f9fa';
       doc.rect(30, rowTop, 732, 20).fillAndStroke(bg, borderColor);
 
-      doc.fillColor(textColor);
+      doc.fillColor(textColor).font('Helvetica').fontSize(8);
       doc.text(item.documento, 35, rowTop + 6, { width: 90 });
       doc.fillColor(accentColor).font('Helvetica-Bold');
       doc.text(item.codigo_manilla, 130, rowTop + 6, { width: 70 });
@@ -193,7 +195,7 @@ const generarReporteGerencialPDF = async (req, res) => {
     const rol = String(req.usuario?.rol || '').toLowerCase();
     const esAdmin = ['admin', 'administrador'].includes(rol);
 
-    let nombreEdificio = req.usuario?.edificio_nombre || 'Torre Residencial';
+    let nombreEdificio = req.usuario?.edificio_nombre || 'Edificio Residencial';
     if (edificioId) {
       const edRes = await db.query('SELECT nombre, ciudad FROM edificios WHERE id = $1', [edificioId]);
       if (edRes.rows[0]?.nombre) {
@@ -300,7 +302,6 @@ const generarReporteGerencialPDF = async (req, res) => {
     const border = '#cbd5e1';
     const lightBg = '#f8fafc';
 
-    // Banda superior corporativa
     doc.rect(36, 32, 540, 58).fill(navy);
     doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(15)
       .text(nombreEdificio.toUpperCase(), 50, 44, { width: 340 });
@@ -319,7 +320,6 @@ const generarReporteGerencialPDF = async (req, res) => {
       .text(`Por: ${generadoPor}`, 390, 59, { width: 172, align: 'right' })
       .text(`Ocupación actual: ${tasaOcupacion}%`, 390, 71, { width: 172, align: 'right' });
 
-    // Sección 1: Indicadores Clave (KPIs)
     let y = 106;
     doc.fillColor(navy).font('Helvetica-Bold').fontSize(10.5)
       .text('1. RESUMEN EJECUTIVO DE OPERACIÓN', 36, y);
@@ -348,7 +348,6 @@ const generarReporteGerencialPDF = async (req, res) => {
 
     y += 70;
 
-    // Sección 2: Control de Inventario Operativo (Manillas y Boletas)
     doc.fillColor(navy).font('Helvetica-Bold').fontSize(10.5)
       .text('2. ESTADO DE INVENTARIO Y CONTROL DE ACCESO', 36, y);
     y += 15;
@@ -392,7 +391,6 @@ const generarReporteGerencialPDF = async (req, res) => {
 
     y += 16;
 
-    // Sección 3: Bitácora de Auditoría del Sistema
     doc.fillColor(navy).font('Helvetica-Bold').fontSize(10.5)
       .text('3. BITÁCORA DE AUDITORÍA DEL SISTEMA (ÚLTIMOS MOVIMIENTOS)', 36, y);
     y += 15;
@@ -458,7 +456,6 @@ const generarReporteGerencialPDF = async (req, res) => {
       });
     }
 
-    // Pie de página numerado en todas las hojas
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i++) {
       doc.switchToPage(i);

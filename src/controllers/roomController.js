@@ -1,54 +1,124 @@
 const db = require('../config/db');
 const { registrarAuditoria } = require('../utils/auditoria');
 
+const obtenerFechaBogota = () => {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+  const y = partes.find(p => p.type === 'year')?.value;
+  const m = partes.find(p => p.type === 'month')?.value;
+  const d = partes.find(p => p.type === 'day')?.value;
+  return `${y}-${m}-${d}`;
+};
+
+const normalizarFiltroHoy = (query) => {
+  const raw = String(query.filtro_hoy || '').toLowerCase().trim();
+  const porLlegar = raw === 'llegadas' || raw === 'por_llegar' || raw === 'por_llegar_hoy' ||
+    ['1', 'true', 'yes', 'si'].includes(String(query.por_llegar_hoy || '').toLowerCase());
+  const checkout = raw === 'salidas' || raw === 'checkout' || raw === 'checkout_hoy' ||
+    ['1', 'true', 'yes', 'si'].includes(String(query.checkout_hoy || '').toLowerCase());
+  return { porLlegar, checkout };
+};
+
 const obtenerHabitaciones = async (req, res) => {
   try {
     const { estado, tipo, page = 1, limit = 500, edificio_id: queryEdificioId } = req.query;
     const edificioId = req.usuario?.edificio_id || queryEdificioId || null;
+    const rol = String(req.usuario?.rol || '').toLowerCase();
+    const emailUsuario = String(req.usuario?.email || '').trim().toLowerCase();
+    const hoyBogota = obtenerFechaBogota();
+    const { porLlegar, checkout } = normalizarFiltroHoy(req.query);
 
     const paginaNum = Math.max(parseInt(page, 10) || 1, 1);
     const limiteNum = Math.max(parseInt(limit, 10) || 500, 1);
     const offset = (paginaNum - 1) * limiteNum;
 
-    let query = 'SELECT * FROM habitaciones WHERE 1=1';
+    const buildBaseWhere = (paramsArr, alias = 'h') => {
+      let where = ' WHERE 1=1';
+      if (edificioId) {
+        paramsArr.push(edificioId);
+        where += ` AND ${alias}.edificio_id = $${paramsArr.length}`;
+      }
+      if (estado) {
+        paramsArr.push(estado);
+        where += ` AND ${alias}.estado = $${paramsArr.length}`;
+      }
+      if (tipo) {
+        paramsArr.push(tipo);
+        where += ` AND ${alias}.tipo ILIKE $${paramsArr.length}`;
+      }
+      if (rol === 'propietario' && emailUsuario) {
+        paramsArr.push(emailUsuario);
+        where += ` AND LOWER(COALESCE(${alias}.email_propietario, '')) = $${paramsArr.length}`;
+      }
+      if (porLlegar && !checkout) {
+        paramsArr.push(hoyBogota);
+        where += ` AND (
+          (${alias}.fecha_ingreso IS NOT NULL AND (${alias}.fecha_ingreso AT TIME ZONE 'America/Bogota')::date = $${paramsArr.length}::date)
+          OR EXISTS (
+            SELECT 1 FROM reservas r
+            WHERE r.habitacion_id = ${alias}.id
+              AND (r.fecha_entrada AT TIME ZONE 'America/Bogota')::date = $${paramsArr.length}::date
+              AND r.estado IN ('pendiente', 'confirmada', 'por llegar', 'ocupada')
+          )
+        )`;
+      } else if (checkout && !porLlegar) {
+        paramsArr.push(hoyBogota);
+        where += ` AND (
+          (${alias}.fecha_salida IS NOT NULL AND (${alias}.fecha_salida AT TIME ZONE 'America/Bogota')::date = $${paramsArr.length}::date)
+          OR EXISTS (
+            SELECT 1 FROM reservas r
+            WHERE r.habitacion_id = ${alias}.id
+              AND (r.fecha_salida AT TIME ZONE 'America/Bogota')::date = $${paramsArr.length}::date
+              AND r.estado IN ('ocupada', 'confirmada')
+          )
+        )`;
+      } else if (porLlegar && checkout) {
+        paramsArr.push(hoyBogota);
+        where += ` AND (
+          (${alias}.fecha_ingreso IS NOT NULL AND (${alias}.fecha_ingreso AT TIME ZONE 'America/Bogota')::date = $${paramsArr.length}::date)
+          OR (${alias}.fecha_salida IS NOT NULL AND (${alias}.fecha_salida AT TIME ZONE 'America/Bogota')::date = $${paramsArr.length}::date)
+          OR EXISTS (
+            SELECT 1 FROM reservas r
+            WHERE r.habitacion_id = ${alias}.id
+              AND (
+                (r.fecha_entrada AT TIME ZONE 'America/Bogota')::date = $${paramsArr.length}::date
+                OR (r.fecha_salida AT TIME ZONE 'America/Bogota')::date = $${paramsArr.length}::date
+              )
+              AND r.estado IN ('pendiente', 'confirmada', 'por llegar', 'ocupada')
+          )
+        )`;
+      }
+      return where;
+    };
+
     const params = [];
-
-    if (edificioId) {
-      params.push(edificioId);
-      query += ` AND edificio_id = $${params.length}`;
-    }
-
-    if (estado) {
-      params.push(estado);
-      query += ` AND estado = $${params.length}`;
-    }
-
-    if (tipo) {
-      params.push(tipo);
-      query += ` AND tipo ILIKE $${params.length}`;
-    }
-
-    query += ` ORDER BY id ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+    let query = `
+      SELECT h.*,
+        COALESCE(act.ocupantes_actuales, 0)::int AS ocupantes_actuales
+      FROM habitaciones h
+      LEFT JOIN LATERAL (
+        SELECT (1 + COUNT(a.id))::int AS ocupantes_actuales
+        FROM reservas r
+        LEFT JOIN acompanantes a ON a.reserva_id = r.id
+        WHERE r.habitacion_id = h.id
+          AND r.estado = 'ocupada'
+        GROUP BY r.id
+        ORDER BY r.id DESC
+        LIMIT 1
+      ) act ON TRUE
+    `;
+    query += buildBaseWhere(params, 'h');
+    query += ` ORDER BY h.id ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
     params.push(limiteNum, offset);
 
     const resultado = await db.query(query, params);
 
-    let countQuery = 'SELECT COUNT(*) FROM habitaciones WHERE 1=1';
     const countParams = [];
-
-    if (edificioId) {
-      countParams.push(edificioId);
-      countQuery += ` AND edificio_id = $${countParams.length}`;
-    }
-    if (estado) {
-      countParams.push(estado);
-      countQuery += ` AND estado = $${countParams.length}`;
-    }
-    if (tipo) {
-      countParams.push(tipo);
-      countQuery += ` AND tipo ILIKE $${countParams.length}`;
-    }
-
+    const countQuery = `SELECT COUNT(*) FROM habitaciones h` + buildBaseWhere(countParams, 'h');
     const totalResult = await db.query(countQuery, countParams);
     const totalRegistros = parseInt(totalResult.rows[0].count, 10);
 
@@ -56,6 +126,7 @@ const obtenerHabitaciones = async (req, res) => {
       total: totalRegistros,
       pagina_actual: paginaNum,
       total_paginas: Math.ceil(totalRegistros / limiteNum),
+      fecha_referencia: hoyBogota,
       data: resultado.rows
     });
   } catch (error) {
@@ -68,6 +139,8 @@ const obtenerHabitacionPorId = async (req, res) => {
   try {
     const { id } = req.params;
     const edificioId = req.usuario?.edificio_id || null;
+    const rol = String(req.usuario?.rol || '').toLowerCase();
+    const emailUsuario = String(req.usuario?.email || '').trim().toLowerCase();
 
     let query = 'SELECT * FROM habitaciones WHERE id = $1';
     const params = [id];
@@ -75,6 +148,11 @@ const obtenerHabitacionPorId = async (req, res) => {
     if (edificioId) {
       params.push(edificioId);
       query += ` AND edificio_id = $${params.length}`;
+    }
+
+    if (rol === 'propietario' && emailUsuario) {
+      params.push(emailUsuario);
+      query += ` AND LOWER(COALESCE(email_propietario, '')) = $${params.length}`;
     }
 
     const resultado = await db.query(query, params);
@@ -98,6 +176,8 @@ const crearHabitacion = async (req, res) => {
       precio_noche,
       estado,
       descripcion,
+      capacidad,
+      capacidad_maxima,
       nombres_propietario,
       apellidos_propietario,
       email_propietario,
@@ -106,6 +186,7 @@ const crearHabitacion = async (req, res) => {
     } = req.body;
 
     const edificioId = req.usuario?.edificio_id || bodyEdificioId || 1;
+    const capacidadVal = capacidad ?? capacidad_maxima ?? null;
 
     const habitacionExiste = await db.query(
       'SELECT * FROM habitaciones WHERE numero = $1 AND edificio_id = $2',
@@ -115,24 +196,51 @@ const crearHabitacion = async (req, res) => {
       return res.status(400).json({ error: 'Ya existe una habitación registrada con ese número en este edificio.' });
     }
 
-    const nuevaHabitacion = await db.query(
-      `INSERT INTO habitaciones (
-        numero, tipo, precio_noche, estado, descripcion,
-        nombres_propietario, apellidos_propietario, email_propietario, celular_propietario, edificio_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-      [
-        numero,
-        tipo,
-        precio_noche,
-        estado || 'Disponible',
-        descripcion || null,
-        nombres_propietario || null,
-        apellidos_propietario || null,
-        email_propietario || null,
-        celular_propietario || null,
-        edificioId
-      ]
-    );
+    let nuevaHabitacion;
+    try {
+      nuevaHabitacion = await db.query(
+        `INSERT INTO habitaciones (
+          numero, tipo, precio_noche, estado, descripcion, capacidad,
+          nombres_propietario, apellidos_propietario, email_propietario, celular_propietario, edificio_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+        [
+          numero,
+          tipo,
+          precio_noche,
+          estado || 'Disponible',
+          descripcion || null,
+          capacidadVal !== null && capacidadVal !== '' ? parseInt(capacidadVal, 10) : null,
+          nombres_propietario || null,
+          apellidos_propietario || null,
+          email_propietario || null,
+          celular_propietario || null,
+          edificioId
+        ]
+      );
+    } catch (err) {
+      if (err.code === '42703') {
+        nuevaHabitacion = await db.query(
+          `INSERT INTO habitaciones (
+            numero, tipo, precio_noche, estado, descripcion,
+            nombres_propietario, apellidos_propietario, email_propietario, celular_propietario, edificio_id
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+          [
+            numero,
+            tipo,
+            precio_noche,
+            estado || 'Disponible',
+            descripcion || null,
+            nombres_propietario || null,
+            apellidos_propietario || null,
+            email_propietario || null,
+            celular_propietario || null,
+            edificioId
+          ]
+        );
+      } else {
+        throw err;
+      }
+    }
 
     const creada = nuevaHabitacion.rows[0];
 
@@ -165,6 +273,8 @@ const actualizarHabitacion = async (req, res) => {
       precio_noche,
       estado,
       descripcion,
+      capacidad,
+      capacidad_maxima,
       nombres_propietario,
       apellidos_propietario,
       email_propietario,
@@ -177,6 +287,10 @@ const actualizarHabitacion = async (req, res) => {
     const tieneProximoHuesped = Object.prototype.hasOwnProperty.call(req.body, 'proximo_huesped');
     const tieneFechaIngreso = Object.prototype.hasOwnProperty.call(req.body, 'fecha_ingreso');
     const tieneFechaSalida = Object.prototype.hasOwnProperty.call(req.body, 'fecha_salida');
+    const tieneCapacidad = Object.prototype.hasOwnProperty.call(req.body, 'capacidad') ||
+      Object.prototype.hasOwnProperty.call(req.body, 'capacidad_maxima');
+    const capacidadRaw = tieneCapacidad ? (capacidad ?? capacidad_maxima) : null;
+    const capacidadNum = capacidadRaw !== null && capacidadRaw !== '' ? parseInt(capacidadRaw, 10) : null;
 
     const params = [
       numero ?? null,
@@ -221,7 +335,22 @@ const actualizarHabitacion = async (req, res) => {
 
     query += ' RETURNING *';
 
-    const habitacionActualizada = await db.query(query, params);
+    let habitacionActualizada = await db.query(query, params);
+
+    if (tieneCapacidad && habitacionActualizada.rows.length > 0) {
+      try {
+        const capParams = [capacidadNum, id];
+        let capQuery = 'UPDATE habitaciones SET capacidad = $1 WHERE id = $2';
+        if (edificioId) {
+          capParams.push(edificioId);
+          capQuery += ` AND edificio_id = $${capParams.length}`;
+        }
+        capQuery += ' RETURNING *';
+        habitacionActualizada = await db.query(capQuery, capParams);
+      } catch (err) {
+        if (err.code !== '42703') throw err;
+      }
+    }
 
     if (habitacionActualizada.rows.length === 0) {
       return res.status(404).json({ error: 'Habitación no encontrada para actualizar.' });

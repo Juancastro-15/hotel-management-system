@@ -24,6 +24,7 @@ const PORT = process.env.PORT || 4000;
 // 1. Middlewares esenciales
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // 2. Rutas de la API
 app.use('/api/auth', authRoutes);
@@ -74,6 +75,11 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({
+      error: 'El tamaño de los datos enviados (por ejemplo, fotos) supera el límite permitido de 10 MB.'
+    });
+  }
   console.error('Error no controlado en la API:', err);
   res.status(err.status || 500).json({
     error: err.message || 'Error interno del servidor.'

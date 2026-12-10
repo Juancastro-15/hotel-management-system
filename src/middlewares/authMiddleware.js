@@ -12,6 +12,7 @@ const verificarToken = (req, res, next) => {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
     req.usuario = {
       ...payload,
+      rol: payload.rol ? String(payload.rol).toLowerCase().trim() : payload.rol,
       edificio_id: payload.edificio_id ?? null
     };
     next();

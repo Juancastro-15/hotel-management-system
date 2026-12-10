@@ -20,7 +20,6 @@ const registrarUsuario = async (req, res) => {
       return res.status(400).json({ error: 'El correo electrónico ya está registrado.' });
     }
 
-    // Verificar si la petición trae un token válido de administrador para permitir crear admins
     let esAdminAutenticado = false;
     const authHeader = req.headers.authorization || '';
     if (authHeader.startsWith('Bearer ')) {
@@ -103,7 +102,7 @@ const loginUsuario = async (req, res) => {
     }
 
     const edificioId = usuario.edificio_id || 1;
-    const edificioNombre = usuario.edificio_nombre || 'Torre Marina Bay';
+    const edificioNombre = usuario.edificio_nombre || 'Edificio Residencial';
 
     const token = jwt.sign(
       {

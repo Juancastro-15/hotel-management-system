@@ -131,6 +131,12 @@
               <p style="margin: 0; color: #6c757d; font-size: 12px;">Informar o cancelar reserva previa de tu apartamento</p>
             </div>
 
+            <div id="portal-card-propietario-historial" onclick="showSection('reservas', true)" style="display: none; background: #ffffff; border: 2px solid #bae6fd; border-radius: 10px; padding: 25px 20px; cursor: pointer; transition: all 0.2s ease;">
+              <div style="font-size: 40px; margin-bottom: 10px;">📖</div>
+              <h4 style="margin: 0 0 8px 0; color: #212529; font-size: 18px;">Historial de Mis Apartamentos</h4>
+              <p style="margin: 0; color: #6c757d; font-size: 12px;">Estancias actuales y pasadas de tus propiedades</p>
+            </div>
+
             <div onclick="logout()" style="background: #ffffff; border: 2px solid #f8d7da; border-radius: 10px; padding: 25px 20px; cursor: pointer; transition: all 0.2s ease;">
               <div style="font-size: 40px; margin-bottom: 10px;">🚪</div>
               <h4 style="margin: 0 0 8px 0; color: #dc3545; font-size: 18px;">Cerrar Sesión</h4>
@@ -179,13 +185,15 @@
         </div>
 
         <!-- Filtros -->
-        <div style="background: white; padding: 12px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; gap: 10px; flex-wrap: wrap;">
+        <div style="background: white; padding: 12px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
           <input type="text" id="search-input" oninput="filtrarHabitaciones()" placeholder="🔍 Buscar por número o propietario..." style="flex: 1; min-width: 200px; padding: 8px; border: 1px solid #ddd; border-radius: 4px;">
           <select id="filter-status" onchange="filtrarHabitaciones()" style="padding: 8px; border: 1px solid #ddd; border-radius: 4px;">
             <option value="todos">Todos los estados</option>
             <option value="disponible">Disponible</option>
             <option value="reservado">Reservado / Por llegar</option>
             <option value="ocupada">Ocupada</option>
+            <option value="llegada_hoy">🛬 Por llegar hoy</option>
+            <option value="salida_hoy">🛫 Check-out hoy</option>
           </select>
         </div>
 
@@ -197,7 +205,7 @@
               <th>Tipo</th>
               <th>Precio/Noche</th>
               <th>Propietario & Contacto</th>
-              <th>Estado</th>
+              <th>Estado & Cupo</th>
               <th>Acciones</th>
             </tr>
           </thead>
@@ -251,12 +259,12 @@
         </div>
       </section>
 
-      <!-- Módulo Reservas -->
-      <section id="sec-reservas" class="module hidden operador-only">
+      <!-- Módulo Reservas / Historial -->
+      <section id="sec-reservas" class="module hidden">
         <header style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
           <div>
-            <h2 style="margin: 0; color: #1a252f;">Gestión de Reservas & Comprobantes</h2>
-            <p style="color: #6c757d; margin: 5px 0 0 0; font-size: 14px;">Consulta el historial de estancias y descarga los comprobantes oficiales con control de manillas.</p>
+            <h2 id="reservas-module-title" style="margin: 0; color: #1a252f;">Gestión de Reservas & Comprobantes</h2>
+            <p id="reservas-module-desc" style="color: #6c757d; margin: 5px 0 0 0; font-size: 14px;">Consulta el historial de estancias y descarga los comprobantes oficiales con control de manillas.</p>
           </div>
           <button onclick="loadHistorialReservas()" style="background: #007bff; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-weight: bold;">🔄 Actualizar Historial</button>
         </header>
@@ -481,51 +489,51 @@
   </div>
 
   <!-- Modal Modales Admin & Propietarios -->
-<div id="user-modal" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1000;">
-  <div class="modal-content" style="background: white; padding: 24px; border-radius: 10px; width: 480px; max-width: 95vw; max-height: 90vh; overflow-y: auto; box-sizing: border-box;">
-    <h3 style="margin-top: 0; margin-bottom: 16px; color: #1a252f;">Editar Usuario / Permisos</h3>
-    <form onsubmit="guardarEdicionUsuario(event)">
-      <input type="hidden" id="edit-user-id">
+  <div id="user-modal" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1000;">
+    <div class="modal-content" style="background: white; padding: 24px; border-radius: 10px; width: 480px; max-width: 95vw; max-height: 90vh; overflow-y: auto; box-sizing: border-box;">
+      <h3 style="margin-top: 0; margin-bottom: 16px; color: #1a252f;">Editar Usuario / Permisos</h3>
+      <form onsubmit="guardarEdicionUsuario(event)">
+        <input type="hidden" id="edit-user-id">
 
-      <div style="margin-bottom: 12px;">
-        <label style="font-size: 13px; font-weight: bold;">Nombre Completo:</label><br>
-        <input type="text" id="edit-user-nombre" required style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
-      </div>
-
-      <div style="margin-bottom: 12px;">
-        <label style="font-size: 13px; font-weight: bold;">Correo Electrónico:</label><br>
-        <input type="email" id="edit-user-email" required style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
-      </div>
-
-      <div style="margin-bottom: 12px;">
-        <label style="font-size: 13px; font-weight: bold; color: #dc3545;">Nueva Contraseña (Opcional):</label><br>
-        <input type="password" id="edit-user-password" placeholder="Dejar en blanco para no cambiar" style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
-      </div>
-
-      <div style="margin-bottom: 14px;">
-        <label style="font-size: 13px; font-weight: bold; color: #6f42c1;">Rol de Sistema:</label><br>
-        <select id="edit-user-rol" style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; font-weight: bold; border: 1px solid #ccc; border-radius: 5px;">
-          <option value="propietario">🏠 Propietario</option>
-          <option value="recepcionista">🛎️ Recepcionista / Operador</option>
-          <option value="admin">👑 Administrador</option>
-        </select>
-      </div>
-
-      <div id="asignar-aptos-propietario-box" style="display: none; margin-bottom: 16px; padding: 12px; border: 1px solid #dbeafe; background: #f8fafc; border-radius: 8px; box-sizing: border-box;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 13px; color: #1e293b;">🏠 Apartamentos Asignados (Propietario)</strong>
-          <input type="text" id="filtro-aptos-asignar" oninput="filtrarListaApartamentosAsignar()" placeholder="Filtrar apto..." style="padding: 5px 8px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 5px; width: 140px; box-sizing: border-box;">
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 13px; font-weight: bold;">Nombre Completo:</label><br>
+          <input type="text" id="edit-user-nombre" required style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
         </div>
-        <div id="lista-aptos-checkboxes" style="max-height: 160px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; font-size: 12px;"></div>
-      </div>
 
-      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; flex-shrink: 0;">
-        <button type="button" onclick="closeUserModal()" style="background: #6c757d; color: white; padding: 9px 16px; border: none; border-radius: 5px; cursor: pointer; white-space: nowrap;">Cancelar</button>
-        <button type="submit" style="background: #28a745; color: white; padding: 9px 18px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; white-space: nowrap;">Guardar Cambios</button>
-      </div>
-    </form>
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 13px; font-weight: bold;">Correo Electrónico:</label><br>
+          <input type="email" id="edit-user-email" required style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 13px; font-weight: bold; color: #dc3545;">Nueva Contraseña (Opcional):</label><br>
+          <input type="password" id="edit-user-password" placeholder="Dejar en blanco para no cambiar" style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+        </div>
+
+        <div style="margin-bottom: 14px;">
+          <label style="font-size: 13px; font-weight: bold; color: #6f42c1;">Rol de Sistema:</label><br>
+          <select id="edit-user-rol" style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; font-weight: bold; border: 1px solid #ccc; border-radius: 5px;">
+            <option value="propietario">🏠 Propietario</option>
+            <option value="recepcionista">🛎️ Recepcionista / Operador</option>
+            <option value="admin">👑 Administrador</option>
+          </select>
+        </div>
+
+        <div id="asignar-aptos-propietario-box" style="display: none; margin-bottom: 16px; padding: 12px; border: 1px solid #dbeafe; background: #f8fafc; border-radius: 8px; box-sizing: border-box;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
+            <strong style="font-size: 13px; color: #1e293b;">🏠 Apartamentos Asignados (Propietario)</strong>
+            <input type="text" id="filtro-aptos-asignar" oninput="filtrarListaApartamentosAsignar()" placeholder="Filtrar apto..." style="padding: 5px 8px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 5px; width: 140px; box-sizing: border-box;">
+          </div>
+          <div id="lista-aptos-checkboxes" style="max-height: 160px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; font-size: 12px;"></div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; flex-shrink: 0;">
+          <button type="button" onclick="closeUserModal()" style="background: #6c757d; color: white; padding: 9px 16px; border: none; border-radius: 5px; cursor: pointer; white-space: nowrap;">Cancelar</button>
+          <button type="submit" style="background: #28a745; color: white; padding: 9px 18px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; white-space: nowrap;">Guardar Cambios</button>
+        </div>
+      </form>
+    </div>
   </div>
-</div>
 
   <div id="propietario-checkin-modal" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1000;">
     <div class="modal-content" style="background: white; padding: 25px; border-radius: 8px; width: 380px; max-height: 90vh;">
@@ -556,7 +564,7 @@
   <div id="recepcion-checkin-modal" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 2000;">
     <div class="modal-content" style="background: white; padding: 30px; border-radius: 12px; width: 1350px; max-width: 98vw; max-height: 96vh; overflow-y: auto; box-shadow: 0 8px 30px rgba(0,0,0,0.35);">
 
-      <div style="background: #28a745; color: white; padding: 15px 20px; border-radius: 8px; margin-bottom: 25px; font-weight: bold; font-size: 18px; display: flex; justify-content: space-between; align-items: center;">
+      <div style="background: #28a745; color: white; padding: 15px 20px; border-radius: 8px; margin-bottom: 20px; font-weight: bold; font-size: 18px; display: flex; justify-content: space-between; align-items: center;">
         <span>🏢 Check-In Operativo - Registro de Titular, Acompañantes, Manillas y Fotos</span>
         <button type="button" onclick="closeRecepcionCheckInModal()" style="background: transparent; color: white; border: none; font-size: 22px; cursor: pointer; font-weight: bold;">✕</button>
       </div>
@@ -640,19 +648,36 @@
               <button type="button" id="btn-foto-titular" onclick="abrirModalCamara('titular')" style="background: #17a2b8; color: white; border: none; padding: 10px 14px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 12px;" title="Tomar foto">📷</button>
             </div>
           </div>
+
+          <div id="checkin-validacion-banner" style="margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: #f1f5f9; border: 1px solid #cbd5e1; font-size: 12px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center;">
+            <span id="estado-manilla-titular">📿 Manilla titular: <strong>—</strong></span>
+            <span id="estado-boleta-checkin">🎟️ Boleta: <strong>—</strong></span>
+            <div style="margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" onclick="verFotoPreviewActual('titular')" style="background: #334155; color: #fff; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; font-weight: bold;">👁️ Ver Foto Titular</button>
+              <button type="button" onclick="abrirModalCamara('titular')" style="background: #0284c7; color: #fff; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; font-weight: bold;">📸 Re-tomar Foto Titular</button>
+            </div>
+          </div>
         </fieldset>
 
         <!-- Registro dinámico de Acompañantes -->
         <fieldset style="border: 2px solid #dcdcdc; padding: 18px; border-radius: 8px; margin-bottom: 20px; background: #fafafa;">
           <legend style="font-weight: bold; color: #6f42c1; padding: 0 8px; font-size: 15px;">👥 Registro Detallado de Acompañantes, Manillas & Fotos</legend>
 
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
             <span style="font-size: 13px; color: #555;">Selecciona tipo de documento, escanea el código, asigna manilla consecutiva y toma foto a cada integrante:</span>
             <button type="button" onclick="agregarFilaAcompanante()" style="background: #17a2b8; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 13px;">+ Agregar Acompañante</button>
           </div>
 
           <div id="contenedor-acompanantes" style="display: flex; flex-direction: column; gap: 10px;">
             <!-- Filas dinámicas agregadas con JS -->
+          </div>
+
+          <div id="cupo-acompanantes-banner" style="margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <span id="indicador-cupo-huespedes">👥 Huéspedes en registro: <strong>1</strong> (1 titular + 0 acompañantes) · Capacidad sugerida: <strong>4</strong></span>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" onclick="verFotoUltimoAcompanante('ver')" style="background: #475569; color: #fff; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; font-weight: bold;">👁️ Ver Foto Último Acompañante</button>
+              <button type="button" onclick="verFotoUltimoAcompanante('retomar')" style="background: #7c3aed; color: #fff; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; font-weight: bold;">📸 Re-tomar Foto Acompañante</button>
+            </div>
           </div>
         </fieldset>
 
@@ -711,7 +736,10 @@
       <input type="hidden" id="acomp-reserva-id">
 
       <div style="margin-bottom: 25px;">
-        <h4 style="margin-top: 0; color: #333;">Ocupantes Registrados Actualmente</h4>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+          <h4 style="margin: 0; color: #333;">Ocupantes Registrados Actualmente</h4>
+          <span id="modal-acomp-cupo-resumen" style="font-size: 12px; font-weight: bold; color: #334155;"></span>
+        </div>
         <table class="data-table" style="font-size: 13px;">
           <thead>
             <tr>
@@ -803,7 +831,7 @@
     </div>
   </div>
 
-  <!-- MODAL REGISTRO EMPLEADOS / PERSONAL (CON DESGLOSE PARA ESCÁNER Y CÁMARA) -->
+  <!-- MODAL REGISTRO EMPLEADOS / PERSONAL -->
   <div id="modal-reg-empleado" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 2000;">
     <div class="modal-content" style="background: white; padding: 25px; border-radius: 10px; width: 750px; max-width: 95vw; max-height: 90vh; overflow-y: auto;">
       <h3 style="margin-top: 0; color: #28a745;">👷 Registrar Personal / Mantenimiento</h3>
@@ -880,7 +908,7 @@
     </div>
   </div>
 
-  <!-- MODAL REGISTRO VISITANTES (CON DESGLOSE PARA ESCÁNER Y CÁMARA) -->
+  <!-- MODAL REGISTRO VISITANTES -->
   <div id="modal-reg-visitante" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 2000;">
     <div class="modal-content" style="background: white; padding: 25px; border-radius: 10px; width: 750px; max-width: 95vw; max-height: 90vh; overflow-y: auto;">
       <h3 style="margin-top: 0; color: #007bff;">🚪 Registrar Visitante Temporal</h3>
@@ -959,7 +987,7 @@
       <iframe id="pdf-viewer-frame" style="flex: 1; width: 100%; border: 1px solid #ccc; border-radius: 4px;" frameborder="0"></iframe>
       <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 15px;">
         <button onclick="closePdfModal()" style="background: #6c757d; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer;">Cerrar</button>
-        <a id="pdf-download-btn" href="#" download style="background: #28a745; color: white; text-decoration: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; font-weight: bold; display: inline-block;">💾 Descargar Archivo PDF</a>
+        <a id="pdf-download-btn" href="#" download style="background: #28a745; color: white; text-decoration: none; padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; display: inline-block;">💾 Descargar Archivo PDF</a>
       </div>
     </div>
   </div>

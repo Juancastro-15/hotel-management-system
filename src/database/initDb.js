@@ -1,10 +1,17 @@
 const db = require('../config/db');
 
 const resetAndCreateTables = async () => {
+    const client = await db.getClient ? await db.getClient() : null;
+    const runner = client || db;
+
     try {
         console.log('⏳ Eliminando tablas antiguas y recreando base de datos multi-edificio en Neon...');
 
-        await db.query(`
+        if (client) {
+            await client.query('BEGIN');
+        }
+
+        await runner.query(`
             DROP TABLE IF EXISTS auditoria_logs CASCADE;
             DROP TABLE IF EXISTS acompanantes CASCADE;
             DROP TABLE IF EXISTS visitas_personal CASCADE;
@@ -19,7 +26,7 @@ const resetAndCreateTables = async () => {
         console.log('🗑️ Tablas antiguas eliminadas.');
 
         // 1. Tabla de Edificios
-        await db.query(`
+        await runner.query(`
             CREATE TABLE IF NOT EXISTS edificios (
                 id SERIAL PRIMARY KEY,
                 nombre VARCHAR(120) UNIQUE NOT NULL,
@@ -29,7 +36,7 @@ const resetAndCreateTables = async () => {
             );
         `);
 
-        await db.query(`
+        await runner.query(`
             INSERT INTO edificios (nombre, ciudad) VALUES
                 ('Torre Marina Bay', 'Cartagena'),
                 ('Bocagrande Sky', 'Cartagena')
@@ -38,7 +45,7 @@ const resetAndCreateTables = async () => {
         console.log('✔ Tabla "edificios" creada y poblada.');
 
         // 2. Tabla de Usuarios
-        await db.query(`
+        await runner.query(`
             CREATE TABLE IF NOT EXISTS usuarios (
                 id SERIAL PRIMARY KEY,
                 nombre VARCHAR(100) NOT NULL,
@@ -51,8 +58,8 @@ const resetAndCreateTables = async () => {
         `);
         console.log('✔ Tabla "usuarios" creada.');
 
-        // 3. Tabla de Habitaciones
-        await db.query(`
+        // 3. Tabla de Habitaciones (incluye capacidad sugerida para control de cupo)
+        await runner.query(`
             CREATE TABLE IF NOT EXISTS habitaciones (
                 id SERIAL PRIMARY KEY,
                 numero VARCHAR(20) NOT NULL,
@@ -60,6 +67,7 @@ const resetAndCreateTables = async () => {
                 precio_noche DECIMAL(10, 2) NOT NULL,
                 estado VARCHAR(30) DEFAULT 'Disponible',
                 descripcion TEXT,
+                capacidad INTEGER DEFAULT 4,
                 nombres_propietario VARCHAR(100),
                 apellidos_propietario VARCHAR(100),
                 email_propietario VARCHAR(120),
@@ -71,10 +79,14 @@ const resetAndCreateTables = async () => {
                 UNIQUE (numero, edificio_id)
             );
         `);
+        await runner.query(`
+            CREATE INDEX IF NOT EXISTS idx_habitaciones_edificio_propietario
+            ON habitaciones (edificio_id, LOWER(email_propietario));
+        `);
         console.log('✔ Tabla "habitaciones" creada.');
 
         // 4. Tabla de Clientes
-        await db.query(`
+        await runner.query(`
             CREATE TABLE IF NOT EXISTS clientes (
                 id SERIAL PRIMARY KEY,
                 nombre VARCHAR(100) NOT NULL,
@@ -90,7 +102,7 @@ const resetAndCreateTables = async () => {
         console.log('✔ Tabla "clientes" creada.');
 
         // 5. Tabla de Reservas
-        await db.query(`
+        await runner.query(`
             CREATE TABLE IF NOT EXISTS reservas (
                 id SERIAL PRIMARY KEY,
                 numero_orden_edificio INTEGER,
@@ -112,10 +124,14 @@ const resetAndCreateTables = async () => {
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         `);
+        await runner.query(`
+            CREATE INDEX IF NOT EXISTS idx_reservas_edificio_fechas
+            ON reservas (edificio_id, habitacion_id, fecha_entrada, fecha_salida);
+        `);
         console.log('✔ Tabla "reservas" creada.');
 
         // 6. Acompañantes
-        await db.query(`
+        await runner.query(`
             CREATE TABLE IF NOT EXISTS acompanantes (
                 id SERIAL PRIMARY KEY,
                 reserva_id INT REFERENCES reservas(id) ON DELETE CASCADE,
@@ -133,7 +149,7 @@ const resetAndCreateTables = async () => {
         console.log('✔ Tabla "acompanantes" creada.');
 
         // 7. Boletas y Manillas
-        await db.query(`
+        await runner.query(`
             CREATE TABLE IF NOT EXISTS boletas (
                 id SERIAL PRIMARY KEY,
                 numero_boleta VARCHAR(50) NOT NULL,
@@ -144,7 +160,7 @@ const resetAndCreateTables = async () => {
             );
         `);
 
-        await db.query(`
+        await runner.query(`
             CREATE TABLE IF NOT EXISTS manillas (
                 id SERIAL PRIMARY KEY,
                 codigo_manilla VARCHAR(50) NOT NULL,
@@ -156,7 +172,7 @@ const resetAndCreateTables = async () => {
         console.log('✔ Tablas "boletas" y "manillas" creadas.');
 
         // 8. Visitas y Personal
-        await db.query(`
+        await runner.query(`
             CREATE TABLE IF NOT EXISTS visitas_personal (
                 id SERIAL PRIMARY KEY,
                 tipo VARCHAR(30) NOT NULL,
@@ -182,7 +198,7 @@ const resetAndCreateTables = async () => {
         console.log('✔ Tabla "visitas_personal" creada.');
 
         // 9. Bitácora de Auditoría
-        await db.query(`
+        await runner.query(`
             CREATE TABLE IF NOT EXISTS auditoria_logs (
                 id SERIAL PRIMARY KEY,
                 edificio_id INTEGER REFERENCES edificios(id) ON DELETE CASCADE,
@@ -198,9 +214,20 @@ const resetAndCreateTables = async () => {
         `);
         console.log('✔ Tabla "auditoria_logs" creada.');
 
+        if (client) {
+            await client.query('COMMIT');
+        }
+
         console.log('🚀 ¡Base de datos multi-edificio reiniciada e inicializada con éxito!');
+        if (client) client.release();
         process.exit(0);
     } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (_) {}
+            client.release();
+        }
         console.error('❌ Error al reiniciar las tablas:', error);
         process.exit(1);
     }
