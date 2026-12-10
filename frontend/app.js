@@ -1279,7 +1279,6 @@ function convertirFechaYYMMDD(raw6, esNacimiento = true) {
 }
 
 function parsearMRZ(texto) {
-  // Limpia espacios extra preservando separadores '<'
   const limpio = texto.toUpperCase().replace(/\s+/g, ' ').trim();
   const res = {
     tipoDoc: '',
@@ -1294,7 +1293,6 @@ function parsearMRZ(texto) {
   };
 
   // 1) Formato Pasaporte / Documento TD3 (líneas de 44 chars o secuencia P<PAISAPELLIDOS<<NOMBRES)
-  // Ejemplo: P<CANDOE<<JOHN<MICHAEL<<<<<<<<<<<<<<<<<<<< / 12345678<2CAN9005157M3001015<<<<<<<<<<<<<<04
   const mrzPasaporteNombre = limpio.match(
     /(?:^|[^A-Z0-9])([PVAC])<([A-Z]{3})([A-ZÁÉÍÓÚÑ<]+?)<<([A-ZÁÉÍÓÚÑ<]+)/
   );
@@ -1311,7 +1309,7 @@ function parsearMRZ(texto) {
     res.nom2 = nombresPartes.slice(1).join(' ') || '';
   }
 
-  // Segunda línea TD3: [NRO PASAPORTE 9 chars][check][NACIONALIDAD 3][FDN 6][check][SEXO 1]
+  // Segunda línea TD3: [NRO PASAPORTE][check][NACIONALIDAD 3][FDN 6][check][SEXO 1]
   const mrzPasaporteLinea2 = limpio.match(
     /\b([A-Z0-9<]{6,9})[0-9<]([A-Z]{3})([0-9]{6})[0-9<]([MF<])/
   );
@@ -1405,31 +1403,32 @@ function procesarEscaneoCedula(textoRaw, target) {
     ({ tipoDoc, doc, ap1, ap2, nom1, nom2, gn, fdn, pais } = mrz);
   } else {
     // 1) Intento con formato tradicional estructurado:
-    // Ej: "1047123456 CASTRO RUIZ JUAN ESTEBAN M19980715O+" o "1047123456 CASTRO RUIZ JUAN ESTEBAN M 19980715 O+"
+    // Ej: "1047123456 CASTRO RUIZ JUAN ESTEBAN M19980715O+" o "CE8765432 RODRIGUEZ LOPEZ SOFIA VALENTINA F19960910B+"
     const matchTrad = texto.match(
-      /^([A-Z0-9-]{5,15})\s+([A-ZÁÉÍÓÚÑ]+)(?:\s+([A-ZÁÉÍÓÚÑ]+))?\s+([A-ZÁÉÍÓÚÑ]+)(?:\s+([A-ZÁÉÍÓÚÑ]+))?\s+([MF])(?:\s*([0-9]{8}))?(?:\s*([A-Z0-9+-]{1,4}))?$/i
+      /^(?:(CC|CE|PA|TI|CD|DE|RC)\s*)?([A-Z0-9-]{5,15})\s+([A-ZÁÉÍÓÚÑ]+)(?:\s+([A-ZÁÉÍÓÚÑ]+))?\s+([A-ZÁÉÍÓÚÑ]+)(?:\s+([A-ZÁÉÍÓÚÑ]+))?\s+([MF])(?:\s*([0-9]{8}))?(?:\s*([A-Z0-9+-]{1,4}))?$/i
     );
 
     if (matchTrad) {
-      doc = matchTrad[1].toUpperCase();
-      const w2 = (matchTrad[2] || '').toUpperCase();
+      if (matchTrad[1]) tipoDoc = matchTrad[1].toUpperCase();
+      doc = matchTrad[2].toUpperCase();
       const w3 = (matchTrad[3] || '').toUpperCase();
       const w4 = (matchTrad[4] || '').toUpperCase();
       const w5 = (matchTrad[5] || '').toUpperCase();
+      const w6 = (matchTrad[6] || '').toUpperCase();
 
-      ap1 = w2;
-      if (w5) {
-        ap2 = w3;
+      ap1 = w3;
+      if (w6) {
+        ap2 = w4;
+        nom1 = w5;
+        nom2 = w6;
+      } else {
         nom1 = w4;
         nom2 = w5;
-      } else {
-        nom1 = w3;
-        nom2 = w4;
       }
 
-      gn = (matchTrad[6] || '').toUpperCase();
+      gn = (matchTrad[7] || '').toUpperCase();
 
-      const rawFecha = matchTrad[7] || '';
+      const rawFecha = matchTrad[8] || '';
       if (rawFecha.length === 8) {
         const primerosCuatro = parseInt(rawFecha.substring(0, 4), 10);
         if (primerosCuatro >= 1900 && primerosCuatro <= 2099) {
@@ -1439,11 +1438,17 @@ function procesarEscaneoCedula(textoRaw, target) {
         }
       }
 
-      rh = (matchTrad[8] || '').toUpperCase();
+      rh = (matchTrad[9] || '').toUpperCase();
     } else {
       // 2) Fallback general para lecturas separadas por espacios o tokens sueltos
-      const docMatch = texto.match(/\b([0-9]{6,10}|[A-Z]{1,2}[0-9]{6,9})\b/i);
-      if (docMatch) doc = docMatch[1].toUpperCase();
+      const prefijoDocMatch = texto.match(/\b(CC|CE|PA|TI|CD|DE|RC)\s*([0-9]{5,12})\b/i);
+      if (prefijoDocMatch) {
+        tipoDoc = prefijoDocMatch[1].toUpperCase();
+        doc = prefijoDocMatch[2].toUpperCase();
+      } else {
+        const docMatch = texto.match(/\b([0-9]{6,10}|[A-Z]{1,2}[0-9]{6,9})\b/i);
+        if (docMatch) doc = docMatch[1].toUpperCase();
+      }
 
       const fecha8Match = texto.match(/\b([0-9]{8})\b/);
       if (fecha8Match) {
@@ -1464,7 +1469,7 @@ function procesarEscaneoCedula(textoRaw, target) {
         .replace(/[^A-ZÁÉÍÓÚÑ\s]/gi, ' ')
         .split(/\s+/)
         .map(p => p.trim().toUpperCase())
-        .filter(p => p.length >= 2 && !/^(CC|CE|PA|TI|RC|COL|CAN|USA)$/.test(p));
+        .filter(p => p.length >= 2 && !/^(CC|CE|PA|TI|RC|CD|DE|COL|CAN|USA)$/.test(p));
 
       if (palabras.length >= 2) {
         ap1 = palabras[0] || '';
@@ -1502,8 +1507,8 @@ function procesarEscaneoCedula(textoRaw, target) {
       if (pais && fila.querySelector('.acomp-pais')) fila.querySelector('.acomp-pais').value = pais;
     }
   } else if (target === 'nuevo-acomp') {
+    // En #add-acomp-doc no pisamos el input mientras se escribe/pega el texto del escáner
     if (tipoDoc) seleccionarTipoDoc('add-acomp-tipo-doc', tipoDoc);
-    if (doc) setElementValue('add-acomp-doc', doc);
     if (ap1) setElementValue('add-acomp-apellido1', ap1);
     if (ap2) setElementValue('add-acomp-apellido2', ap2);
     if (nom1) setElementValue('add-acomp-nombre1', nom1);
@@ -3724,3 +3729,6 @@ window.addEventListener('DOMContentLoaded', () => {
     resetToLoginScreen();
   }
 });
+```[cite: 4]
+
+Recuerda también tener `oninput="procesarEscaneoCedula(this.value, 'nuevo-acomp')"` en el `<input id="add-acomp-doc">` de tu HTML. ¿Ya con este `app.js` te llena bien el formulario del acompañante?
