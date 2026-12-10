@@ -824,6 +824,9 @@ async function cargarApartamentosEnModalUsuario(userId, userEmail) {
   const rolSelect = document.getElementById('edit-user-rol');
   const rolActual = (rolSelect?.value || '').toLowerCase();
 
+  const filtroInput = document.getElementById('filtro-aptos-asignar');
+  if (filtroInput) filtroInput.value = '';
+
   if (box) {
     box.style.display = rolActual.includes('propietario') ? 'block' : 'none';
   }

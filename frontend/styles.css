@@ -224,3 +224,11 @@ video {
     padding: 1rem;
   }
 }
+
+
+.modal-content {
+  box-sizing: border-box;
+  max-width: 95vw;
+  max-height: 92vh;
+  overflow-y: auto;
+}
