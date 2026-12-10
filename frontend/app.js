@@ -297,7 +297,7 @@ if (loginFormEl) {
           localStorage.setItem('jwt_token', data.token);
 
           const rol = data.rol || (data.usuario && data.usuario.rol) || 'propietario';
-          localStorage.setItem('user_role', rol.toLowerCase());
+          localStorage.setItem('user_role', rol.toLowerCase().trim());
 
           const userId = data.userId || data.id || (data.usuario && (data.usuario.id || data.usuario._id)) || '';
           localStorage.setItem('user_id', userId);
@@ -336,6 +336,45 @@ function showDashboard() {
   showHomePortal();
 }
 
+function asegurarAccesoPropietarioPortal() {
+  const role = (localStorage.getItem('user_role') || 'propietario').toLowerCase().trim();
+  const isPropietario = role === 'propietario';
+  const portal = document.getElementById('sec-home-portal');
+  if (!portal) return;
+
+  let cardProp = document.getElementById('portal-card-propietario-rooms');
+  if (!isPropietario) {
+    if (cardProp) cardProp.style.display = 'none';
+    return;
+  }
+
+  if (!cardProp) {
+    const btnCerrar = Array.from(portal.querySelectorAll('button, div, a')).find(el =>
+      (el.textContent || '').toLowerCase().includes('cerrar sesión')
+    );
+
+    cardProp = document.createElement('button');
+    cardProp.id = 'portal-card-propietario-rooms';
+    cardProp.type = 'button';
+    cardProp.style.cssText =
+      'background:#ffffff; border:2px solid #2563eb; border-radius:12px; padding:24px 20px; cursor:pointer; text-align:center; min-width:220px; box-shadow:0 4px 12px rgba(0,0,0,0.06); transition:transform 0.15s ease;';
+    cardProp.innerHTML = `
+      <div style="font-size:32px; margin-bottom:8px;">🏠</div>
+      <div style="font-size:16px; font-weight:bold; color:#1e293b; margin-bottom:4px;">Mis Propiedades / Check-In Previo</div>
+      <div style="font-size:12px; color:#64748b;">Informar o cancelar reserva previa de tu apartamento</div>
+    `;
+    cardProp.onclick = () => showSection('habitaciones', true);
+
+    if (btnCerrar && btnCerrar.parentElement) {
+      btnCerrar.parentElement.insertBefore(cardProp, btnCerrar);
+    } else {
+      portal.appendChild(cardProp);
+    }
+  } else {
+    cardProp.style.display = '';
+  }
+}
+
 function showHomePortal() {
   const sidebar = document.getElementById('main-sidebar');
   if (sidebar) {
@@ -346,6 +385,8 @@ function showHomePortal() {
   document.querySelectorAll('.module').forEach(sec => sec.classList.add('hidden'));
   const portal = document.getElementById('sec-home-portal');
   if (portal) portal.classList.remove('hidden');
+
+  asegurarAccesoPropietarioPortal();
 }
 
 function showSection(section, forceRefresh = false) {
@@ -396,7 +437,7 @@ function showSection(section, forceRefresh = false) {
 }
 
 function applyRolePermissions() {
-  const role = localStorage.getItem('user_role') || 'propietario';
+  const role = (localStorage.getItem('user_role') || 'propietario').toLowerCase().trim();
   const isAdmin = role === 'admin' || role === 'administrador';
   const isOperador = role === 'recepcionista' || role === 'operador';
   const edificioNombre = localStorage.getItem('edificio_nombre') || 'Torre Marina Bay';
@@ -409,7 +450,9 @@ function applyRolePermissions() {
     el.style.display = (isAdmin || isOperador) ? '' : 'none';
   });
 
-  const badgeText = isAdmin ? '👑 Administrador' : (isOperador ? '🛎️ Recepcionista / Operador' : '🏠 Propietario');
+  const badgeText = isAdmin
+    ? '👑 Administrador'
+    : (isOperador ? '🛎️ Recepcionista / Operador' : '🏠 Propietario');
   const badgeColor = isAdmin ? '#6f42c1' : (isOperador ? '#17a2b8' : '#28a745');
 
   const badge = document.getElementById('user-role-badge');
@@ -448,25 +491,48 @@ function applyRolePermissions() {
   if (roomsTitle) {
     roomsTitle.innerText = `Gestión de Habitaciones - ${edificioNombre}`;
   }
+
+  asegurarAccesoPropietarioPortal();
 }
 
 // --- MÓDULO DE CLIENTES / USUARIOS / PERFIL ---
 
 async function loadUsers() {
-  const role = (localStorage.getItem('user_role') || 'propietario').toLowerCase();
+  const role = (localStorage.getItem('user_role') || 'propietario').toLowerCase().trim();
   const isAdmin = role === 'admin' || role === 'administrador';
+  const isOperador = role === 'recepcionista' || role === 'operador';
+
+  const rolVisible = isAdmin
+    ? '👑 Administrador'
+    : (isOperador ? '🛎️ Recepcionista / Operador' : '🏠 Propietario');
 
   const mostrarPerfil = (aviso = '') => {
-    document.getElementById('admin-users-view').style.display = 'none';
-    document.getElementById('non-admin-profile-view').style.display = 'block';
-    document.getElementById('users-module-title').innerText = 'Mi Perfil de Usuario';
-    document.getElementById('users-module-desc').innerText =
-      aviso || 'Consulta y actualiza tus datos registrados.';
+    const adminView = document.getElementById('admin-users-view');
+    const profileView = document.getElementById('non-admin-profile-view');
+    if (adminView) adminView.style.display = 'none';
+    if (profileView) profileView.style.display = 'block';
 
-    document.getElementById('profile-nombre').value = localStorage.getItem('user_name') || '';
-    document.getElementById('profile-email').value = localStorage.getItem('user_email') || '';
-    document.getElementById('profile-rol').value =
-      role === 'propietario' ? '🏠 Propietario' : '🛎️ Recepcionista / Operador';
+    const titleEl = document.getElementById('users-module-title');
+    const descEl = document.getElementById('users-module-desc');
+    if (titleEl) titleEl.innerText = 'Mi Perfil de Usuario';
+    if (descEl) {
+      descEl.innerText = aviso || 'Consulta y actualiza tus datos registrados.';
+    }
+
+    const inputNombre = document.getElementById('profile-nombre');
+    const inputEmail = document.getElementById('profile-email');
+    const inputRol = document.getElementById('profile-rol');
+
+    if (inputNombre) inputNombre.value = localStorage.getItem('user_name') || '';
+    if (inputEmail) inputEmail.value = localStorage.getItem('user_email') || '';
+    if (inputRol) {
+      if (inputRol.tagName === 'INPUT' || inputRol.tagName === 'TEXTAREA') {
+        inputRol.value = rolVisible;
+      } else {
+        inputRol.textContent = rolVisible;
+      }
+    }
+
     loadedSections.add('clientes');
   };
 
@@ -475,10 +541,15 @@ async function loadUsers() {
     return;
   }
 
-  document.getElementById('admin-users-view').style.display = 'block';
-  document.getElementById('non-admin-profile-view').style.display = 'none';
-  document.getElementById('users-module-title').innerText = 'Gestión de Clientes y Usuarios';
-  document.getElementById('users-module-desc').innerText = 'Administra las cuentas registradas, permisos y roles de la plataforma.';
+  const adminView = document.getElementById('admin-users-view');
+  const profileView = document.getElementById('non-admin-profile-view');
+  if (adminView) adminView.style.display = 'block';
+  if (profileView) profileView.style.display = 'none';
+
+  const titleEl = document.getElementById('users-module-title');
+  const descEl = document.getElementById('users-module-desc');
+  if (titleEl) titleEl.innerText = 'Gestión de Clientes y Usuarios';
+  if (descEl) descEl.innerText = 'Administra las cuentas registradas, permisos y roles de la plataforma.';
 
   try {
     const res = await authFetch(`${API_URL}/usuarios`);
@@ -693,7 +764,7 @@ async function actualizarMiPerfil(event) {
 // --- MÓDULO DE HABITACIONES / PROPIEDADES ---
 
 async function loadRooms() {
-  const role = localStorage.getItem('user_role') || 'propietario';
+  const role = (localStorage.getItem('user_role') || 'propietario').toLowerCase().trim();
   const userId = localStorage.getItem('user_id');
   const userEmail = localStorage.getItem('user_email') || '';
   const edificioId = localStorage.getItem('edificio_id');
@@ -737,7 +808,7 @@ function renderRoomsTable(rooms) {
   const tbody = document.getElementById('rooms-list');
   if (!tbody) return;
 
-  const role = localStorage.getItem('user_role') || 'propietario';
+  const role = (localStorage.getItem('user_role') || 'propietario').toLowerCase().trim();
   const isAdmin = role === 'admin' || role === 'administrador';
   const isPropietario = role === 'propietario';
 
@@ -780,6 +851,7 @@ function renderRoomsTable(rooms) {
         actionButtons += `<button class="btn-checkin" onclick="realizarCheckIn('${escapeJs(roomId)}')">Check-In Directo</button> `;
       } else if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) {
         actionButtons += `<button onclick="confirmarIngresoHuesped('${escapeJs(roomId)}')" style="background:#28a745; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; margin-right:4px;">✅ Aprobar Check-In</button> `;
+        actionButtons += `<button onclick="cancelarPreReserva('${escapeJs(roomId)}', '${escapeJs(numeroApto)}')" style="background:#dc3545; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; margin-right:4px;">❌ Cancelar</button> `;
       } else if (estadoLower === 'ocupada') {
         actionButtons += `<button class="btn-checkout" onclick="realizarCheckOut('${escapeJs(roomId)}')">Check-Out</button> `;
       }
@@ -2805,8 +2877,6 @@ async function resolverAutorizacionVisita(id, nuevoEstadoAuth) {
 const filtrarVisitasPersonal = debounce(() => {
   renderTablaVisitas();
 }, 200);
-
-// --- REPORTES GERENCIALES & AUDITORÍA ---
 
 // --- REPORTES GERENCIALES & AUDITORÍA ---
 
