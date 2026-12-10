@@ -1093,6 +1093,7 @@ function renderRoomsTable(rooms) {
     const numeroApto = room.numero || room.room_number || '';
     const tipoApto = room.tipo || room.type || '';
     const precioApto = room.precio_noche || room.precio || room.price || 0;
+    const capApto = room.capacidad ?? obtenerCapacidadSugeridaHabitacion(room);
 
     const nombresP = room.nombres_propietario || '';
     const apellidosP = room.apellidos_propietario || '';
@@ -1137,7 +1138,7 @@ function renderRoomsTable(rooms) {
     }
 
     if (isAdmin) {
-      actionButtons += `<button onclick="openEditRoomModal('${escapeJs(roomId)}', '${escapeJs(numeroApto)}', '${escapeJs(tipoApto)}', ${Number(precioApto) || 0}, '${escapeJs(nombresP)}', '${escapeJs(apellidosP)}', '${escapeJs(emailP)}', '${escapeJs(celularP)}')" style="background:#ffc107; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #000; font-weight: bold; margin-left: 4px; margin-right: 4px;">Editar</button>`;
+      actionButtons += `<button onclick="openEditRoomModal('${escapeJs(roomId)}', '${escapeJs(numeroApto)}', '${escapeJs(tipoApto)}', ${Number(precioApto) || 0}, '${escapeJs(nombresP)}', '${escapeJs(apellidosP)}', '${escapeJs(emailP)}', '${escapeJs(celularP)}', ${Number(capApto) || 4})" style="background:#ffc107; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #000; font-weight: bold; margin-left: 4px; margin-right: 4px;">Editar</button>`;
       actionButtons += `<button onclick="eliminarHabitacion('${escapeJs(roomId)}', '${escapeJs(numeroApto)}')" style="background:#dc3545; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #fff; font-weight: bold;">Eliminar</button>`;
     }
 
@@ -2462,6 +2463,7 @@ function openRoomModal() {
   setElementValue('room-id-edit', '');
   const form = document.getElementById('room-form');
   if (form) form.reset();
+  setElementValue('room-capacity', 4);
   const modal = document.getElementById('room-modal');
   if (modal) {
     modal.classList.remove('hidden');
@@ -2469,12 +2471,13 @@ function openRoomModal() {
   }
 }
 
-function openEditRoomModal(id, numero, tipo, precio, nombres, apellidos, email, celular) {
+function openEditRoomModal(id, numero, tipo, precio, nombres, apellidos, email, celular, capacidad = 4) {
   setElementText('modal-title', 'Editar Propiedad');
   setElementValue('room-id-edit', id);
   setElementValue('room-number', numero);
   setElementValue('room-type', tipo || 'Apartamento');
   setElementValue('room-price', precio);
+  setElementValue('room-capacity', capacidad || 4);
   setElementValue('owner-name', nombres);
   setElementValue('owner-lastname', apellidos);
   setElementValue('owner-email', email);
@@ -2504,11 +2507,13 @@ async function saveRoom(event) {
     const idEdit = getVal('room-id-edit').trim();
     const isEditing = idEdit !== '';
     const edificio_id = localStorage.getItem('edificio_id') || null;
+    const capacidad = Math.max(1, Number(getVal('room-capacity')) || 4);
 
     const payload = {
       numero: getVal('room-number').trim(),
       tipo: getVal('room-type').trim() || 'Apartamento',
       precio_noche: Number(getVal('room-price')) || 0,
+      capacidad,
       email_propietario: getVal('owner-email').trim(),
       nombres_propietario: getVal('owner-name').trim(),
       apellidos_propietario: getVal('owner-lastname').trim(),
