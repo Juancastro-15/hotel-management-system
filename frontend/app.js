@@ -2470,24 +2470,15 @@ function openRoomModal() {
 }
 
 function openEditRoomModal(id, numero, tipo, precio, nombres, apellidos, email, celular) {
-  const setText = (elId, val) => {
-    const el = document.getElementById(elId);
-    if (el) el.innerText = val ?? '';
-  };
-  const setVal = (elId, val) => {
-    const el = document.getElementById(elId);
-    if (el) el.value = val ?? '';
-  };
-
-  setText('modal-title', 'Editar Propiedad');
-  setVal('room-id-edit', id);
-  setVal('room-number', numero);
-  setVal('room-type', tipo || 'Apartamento');
-  setVal('room-price', precio);
-  setVal('owner-name', nombres);
-  setVal('owner-lastname', apellidos);
-  setVal('owner-email', email);
-  setVal('owner-phone', celular);
+  setElementText('modal-title', 'Editar Propiedad');
+  setElementValue('room-id-edit', id);
+  setElementValue('room-number', numero);
+  setElementValue('room-type', tipo || 'Apartamento');
+  setElementValue('room-price', precio);
+  setElementValue('owner-name', nombres);
+  setElementValue('owner-lastname', apellidos);
+  setElementValue('owner-email', email);
+  setElementValue('owner-phone', celular);
 
   const modal = document.getElementById('room-modal');
   if (!modal) {
