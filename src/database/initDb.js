@@ -5,6 +5,7 @@ const resetAndCreateTables = async () => {
         console.log('⏳ Eliminando tablas antiguas y recreando base de datos multi-edificio en Neon...');
 
         await db.query(`
+            DROP TABLE IF EXISTS auditoria_logs CASCADE;
             DROP TABLE IF EXISTS acompanantes CASCADE;
             DROP TABLE IF EXISTS visitas_personal CASCADE;
             DROP TABLE IF EXISTS boletas CASCADE;
@@ -63,6 +64,9 @@ const resetAndCreateTables = async () => {
                 apellidos_propietario VARCHAR(100),
                 email_propietario VARCHAR(120),
                 celular_propietario VARCHAR(30),
+                proximo_huesped VARCHAR(150),
+                fecha_ingreso DATE,
+                fecha_salida DATE,
                 edificio_id INTEGER REFERENCES edificios(id) ON DELETE CASCADE,
                 UNIQUE (numero, edificio_id)
             );
@@ -89,6 +93,7 @@ const resetAndCreateTables = async () => {
         await db.query(`
             CREATE TABLE IF NOT EXISTS reservas (
                 id SERIAL PRIMARY KEY,
+                numero_orden_edificio INTEGER,
                 usuario_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
                 cliente_id INT REFERENCES clientes(id) ON DELETE SET NULL,
                 habitacion_id INT REFERENCES habitaciones(id) ON DELETE CASCADE,
@@ -175,6 +180,23 @@ const resetAndCreateTables = async () => {
             );
         `);
         console.log('✔ Tabla "visitas_personal" creada.');
+
+        // 9. Bitácora de Auditoría
+        await db.query(`
+            CREATE TABLE IF NOT EXISTS auditoria_logs (
+                id SERIAL PRIMARY KEY,
+                edificio_id INTEGER REFERENCES edificios(id) ON DELETE CASCADE,
+                usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+                usuario_nombre VARCHAR(150),
+                usuario_rol VARCHAR(80),
+                accion VARCHAR(120) NOT NULL,
+                modulo VARCHAR(80) NOT NULL,
+                entidad_id INTEGER,
+                detalle TEXT,
+                creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        `);
+        console.log('✔ Tabla "auditoria_logs" creada.');
 
         console.log('🚀 ¡Base de datos multi-edificio reiniciada e inicializada con éxito!');
         process.exit(0);

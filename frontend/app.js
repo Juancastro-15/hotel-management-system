@@ -9,6 +9,32 @@ let pestanaVisitasActiva = 'todos';
 let loadedSections = new Set();
 let isHandlingSessionExpiry = false;
 let keepAliveIntervalId = null;
+let currentPdfObjectUrl = null;
+
+function escapeHtml(valor) {
+  return String(valor ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c]));
+}
+
+function escapeJs(valor) {
+  return String(valor ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r?\n/g, ' ');
+}
+
+function isValidDateRange(fechaInicio, fechaFin) {
+  if (!fechaInicio || !fechaFin) return false;
+  const start = new Date(fechaInicio);
+  const end = new Date(fechaFin);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return false;
+  return end > start;
+}
 
 function debounce(fn, delay = 200) {
   let timer = null;
@@ -190,15 +216,23 @@ function toggleAuthView(view) {
   const registerContainer = document.getElementById('form-register-container');
 
   if (view === 'register') {
-    loginContainer.classList.add('hidden');
-    loginContainer.style.display = 'none';
-    registerContainer.classList.remove('hidden');
-    registerContainer.style.display = 'block';
+    if (loginContainer) {
+      loginContainer.classList.add('hidden');
+      loginContainer.style.display = 'none';
+    }
+    if (registerContainer) {
+      registerContainer.classList.remove('hidden');
+      registerContainer.style.display = 'block';
+    }
   } else {
-    registerContainer.classList.add('hidden');
-    registerContainer.style.display = 'none';
-    loginContainer.classList.remove('hidden');
-    loginContainer.style.display = 'block';
+    if (registerContainer) {
+      registerContainer.classList.add('hidden');
+      registerContainer.style.display = 'none';
+    }
+    if (loginContainer) {
+      loginContainer.classList.remove('hidden');
+      loginContainer.style.display = 'block';
+    }
   }
 }
 
@@ -232,7 +266,7 @@ async function registrarNuevoUsuario(event) {
         document.getElementById('register-form').reset();
         toggleAuthView('login');
       } else {
-        document.getElementById('register-error').innerText = data.mensaje || 'Error al registrarse';
+        document.getElementById('register-error').innerText = data.mensaje || data.error || 'Error al registrarse';
       }
     } catch (err) {
       console.error('Error en registro:', err);
@@ -241,59 +275,62 @@ async function registrarNuevoUsuario(event) {
   });
 }
 
-document.getElementById('login-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
+const loginFormEl = document.getElementById('login-form');
+if (loginFormEl) {
+  loginFormEl.addEventListener('submit', async (e) => {
+    e.preventDefault();
 
-  await ejecutarConBloqueoBoton(e, 'Conectando con el servidor...', async () => {
-    const email = document.getElementById('login-email').value;
-    const password = document.getElementById('login-password').value;
+    await ejecutarConBloqueoBoton(e, 'Conectando con el servidor...', async () => {
+      const email = document.getElementById('login-email').value;
+      const password = document.getElementById('login-password').value;
 
-    try {
-      const res = await fetch(`${API_URL}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
+      try {
+        const res = await fetch(`${API_URL}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
 
-      const data = await res.json();
+        const data = await res.json();
 
-      if (res.ok) {
-        localStorage.setItem('jwt_token', data.token);
+        if (res.ok) {
+          localStorage.setItem('jwt_token', data.token);
 
-        const rol = data.rol || (data.usuario && data.usuario.rol) || 'propietario';
-        localStorage.setItem('user_role', rol.toLowerCase());
+          const rol = data.rol || (data.usuario && data.usuario.rol) || 'propietario';
+          localStorage.setItem('user_role', rol.toLowerCase());
 
-        const userId = data.userId || data.id || (data.usuario && (data.usuario.id || data.usuario._id)) || '';
-        localStorage.setItem('user_id', userId);
+          const userId = data.userId || data.id || (data.usuario && (data.usuario.id || data.usuario._id)) || '';
+          localStorage.setItem('user_id', userId);
 
-        const userName = data.nombre || (data.usuario && data.usuario.nombre) || email.split('@')[0];
-        localStorage.setItem('user_name', userName);
+          const userName = data.nombre || (data.usuario && data.usuario.nombre) || email.split('@')[0];
+          localStorage.setItem('user_name', userName);
 
-        const userEmail = email.toLowerCase();
-        localStorage.setItem('user_email', userEmail);
+          const userEmail = email.toLowerCase();
+          localStorage.setItem('user_email', userEmail);
 
-        const edificioId = data.edificio_id || (data.usuario && data.usuario.edificio_id) || '1';
-        const edificioNombre = data.edificio_nombre || (data.usuario && data.usuario.edificio_nombre) || 'Torre Marina Bay';
-        localStorage.setItem('edificio_id', String(edificioId));
-        localStorage.setItem('edificio_nombre', edificioNombre);
+          const edificioId = data.edificio_id || (data.usuario && data.usuario.edificio_id) || '1';
+          const edificioNombre = data.edificio_nombre || (data.usuario && data.usuario.edificio_nombre) || 'Torre Marina Bay';
+          localStorage.setItem('edificio_id', String(edificioId));
+          localStorage.setItem('edificio_nombre', edificioNombre);
 
-        document.getElementById('login-error').innerText = '';
-        loadedSections.clear();
-        allVisitas = [];
-        allReservas = [];
-        showDashboard();
-      } else {
-        document.getElementById('login-error').innerText = data.mensaje || 'Error al ingresar';
+          document.getElementById('login-error').innerText = '';
+          loadedSections.clear();
+          allVisitas = [];
+          allReservas = [];
+          showDashboard();
+        } else {
+          document.getElementById('login-error').innerText = data.mensaje || data.error || 'Error al ingresar';
+        }
+      } catch (err) {
+        document.getElementById('login-error').innerText = 'No se pudo conectar con el servidor';
       }
-    } catch (err) {
-      document.getElementById('login-error').innerText = 'No se pudo conectar con el servidor';
-    }
+    });
   });
-});
+}
 
 function showDashboard() {
-  document.getElementById('login-screen').classList.add('hidden');
-  document.getElementById('dashboard-screen').classList.remove('hidden');
+  document.getElementById('login-screen')?.classList.add('hidden');
+  document.getElementById('dashboard-screen')?.classList.remove('hidden');
   applyRolePermissions();
   iniciarKeepAlive();
   showHomePortal();
@@ -486,17 +523,14 @@ function renderUsersTable(users) {
       rolBadge = '<span style="background:#17a2b8; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🛎️ Recepcionista</span>';
     }
 
-    const escJs = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
     return `
       <tr>
-        <td><strong>${escHtml(uNombre)}</strong></td>
-        <td>${escHtml(uEmail)}</td>
+        <td><strong>${escapeHtml(uNombre)}</strong></td>
+        <td>${escapeHtml(uEmail)}</td>
         <td>${rolBadge}</td>
         <td>
-          <button onclick="openUserModal('${escJs(uId)}', '${escJs(uNombre)}', '${escJs(uEmail)}', '${escJs(uRol)}')" style="background:#ffc107; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold; color:#000;">✏️ Editar Rol / Datos</button>
-          <button onclick="eliminarUsuario('${escJs(uId)}', '${escJs(uNombre)}')" style="background:#dc3545; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold; color:#fff; margin-left:4px;">🗑️ Eliminar</button>
+          <button onclick="openUserModal('${escapeJs(uId)}', '${escapeJs(uNombre)}', '${escapeJs(uEmail)}', '${escapeJs(uRol)}')" style="background:#ffc107; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold; color:#000;">✏️ Editar Rol / Datos</button>
+          <button onclick="eliminarUsuario('${escapeJs(uId)}', '${escapeJs(uNombre)}')" style="background:#dc3545; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold; color:#fff; margin-left:4px;">🗑️ Eliminar</button>
         </td>
       </tr>
     `;
@@ -652,6 +686,7 @@ async function actualizarMiPerfil(event) {
   event.preventDefault();
   const nuevoNombre = document.getElementById('profile-nombre').value;
   localStorage.setItem('user_name', nuevoNombre);
+  applyRolePermissions();
   alert('¡Perfil actualizado con éxito!');
 }
 
@@ -727,38 +762,40 @@ function renderRoomsTable(rooms) {
     const nombreCompleto = nombresP ? `${nombresP} ${apellidosP}` : 'Administración';
     const contactoP = celularP || emailP || 'N/A';
 
-    const huespedInfo = room.proximo_huesped ? `<br><small style="color:#007bff; font-weight:bold;">👤 Titular: ${room.proximo_huesped}</small>` : '';
+    const huespedInfo = room.proximo_huesped
+      ? `<br><small style="color:#007bff; font-weight:bold;">👤 Titular: ${escapeHtml(room.proximo_huesped)}</small>`
+      : '';
 
     let fechasInfo = '';
     if (room.fecha_ingreso || room.fecha_inicio) {
       const fInicio = room.fecha_ingreso || room.fecha_inicio;
       const fFin = room.fecha_salida || room.fecha_fin || 'N/A';
-      fechasInfo = `<br><small style="color:#28a745; font-weight:bold;">📅 ${fInicio} ➔ ${fFin}</small>`;
+      fechasInfo = `<br><small style="color:#28a745; font-weight:bold;">📅 ${escapeHtml(fInicio)} ➔ ${escapeHtml(fFin)}</small>`;
     }
 
     let actionButtons = '';
 
     if (!isPropietario) {
       if (estadoLower === 'disponible') {
-        actionButtons += `<button class="btn-checkin" onclick="realizarCheckIn(${roomId})">Check-In Directo</button> `;
+        actionButtons += `<button class="btn-checkin" onclick="realizarCheckIn('${escapeJs(roomId)}')">Check-In Directo</button> `;
       } else if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) {
-        actionButtons += `<button onclick="confirmarIngresoHuesped(${roomId})" style="background:#28a745; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; margin-right:4px;">✅ Aprobar Check-In</button> `;
+        actionButtons += `<button onclick="confirmarIngresoHuesped('${escapeJs(roomId)}')" style="background:#28a745; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; margin-right:4px;">✅ Aprobar Check-In</button> `;
       } else if (estadoLower === 'ocupada') {
-        actionButtons += `<button class="btn-checkout" onclick="realizarCheckOut(${roomId})">Check-Out</button> `;
+        actionButtons += `<button class="btn-checkout" onclick="realizarCheckOut('${escapeJs(roomId)}')">Check-Out</button> `;
       }
     } else {
       if (estadoLower === 'disponible') {
-        actionButtons += `<button onclick="openCheckInModal(${roomId}, '${numeroApto}')" style="background:#007bff; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #fff; font-weight: bold;">📅 Informar Reserva</button>`;
+        actionButtons += `<button onclick="openCheckInModal('${escapeJs(roomId)}', '${escapeJs(numeroApto)}')" style="background:#007bff; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #fff; font-weight: bold;">📅 Informar Reserva</button>`;
       } else if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) {
-        actionButtons += `<button onclick="cancelarPreReserva(${roomId}, '${numeroApto}')" style="background:#dc3545; color:white; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold;">❌ Cancelar Reserva</button>`;
+        actionButtons += `<button onclick="cancelarPreReserva('${escapeJs(roomId)}', '${escapeJs(numeroApto)}')" style="background:#dc3545; color:white; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold;">❌ Cancelar Reserva</button>`;
       } else if (estadoLower === 'ocupada') {
         actionButtons += `<small style="color:#e0a800; font-weight:bold;">🔴 Inmueble Ocupado</small>`;
       }
     }
 
     if (isAdmin) {
-      actionButtons += `<button onclick="openEditRoomModal(${roomId}, '${numeroApto}', '${tipoApto}', ${precioApto}, '${nombresP}', '${apellidosP}', '${emailP}', '${celularP}')" style="background:#ffc107; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #000; font-weight: bold; margin-left: 4px; margin-right: 4px;">Editar</button>`;
-      actionButtons += `<button onclick="eliminarHabitacion(${roomId}, '${numeroApto}')" style="background:#dc3545; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #fff; font-weight: bold;">Eliminar</button>`;
+      actionButtons += `<button onclick="openEditRoomModal('${escapeJs(roomId)}', '${escapeJs(numeroApto)}', '${escapeJs(tipoApto)}', ${Number(precioApto) || 0}, '${escapeJs(nombresP)}', '${escapeJs(apellidosP)}', '${escapeJs(emailP)}', '${escapeJs(celularP)}')" style="background:#ffc107; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #000; font-weight: bold; margin-left: 4px; margin-right: 4px;">Editar</button>`;
+      actionButtons += `<button onclick="eliminarHabitacion('${escapeJs(roomId)}', '${escapeJs(numeroApto)}')" style="background:#dc3545; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #fff; font-weight: bold;">Eliminar</button>`;
     }
 
     let badgeColor = '#28a745';
@@ -767,13 +804,13 @@ function renderRoomsTable(rooms) {
 
     return `
       <tr>
-        <td class="admin-only" style="text-align: center;"><input type="checkbox" class="room-checkbox" value="${roomId}" data-numero="${numeroApto}"></td>
-        <td><strong>${numeroApto}</strong></td>
-        <td>${tipoApto}</td>
+        <td class="admin-only" style="text-align: center;"><input type="checkbox" class="room-checkbox" value="${escapeHtml(roomId)}" data-numero="${escapeHtml(numeroApto)}"></td>
+        <td><strong>${escapeHtml(numeroApto)}</strong></td>
+        <td>${escapeHtml(tipoApto)}</td>
         <td>$${Number(precioApto).toLocaleString()}</td>
-        <td>${nombreCompleto}<br><small style="color: #666;">${contactoP}</small></td>
+        <td>${escapeHtml(nombreCompleto)}<br><small style="color: #666;">${escapeHtml(contactoP)}</small></td>
         <td>
-          <span class="status" style="background-color: ${badgeColor}; color: white; padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: bold;">${estado}</span>
+          <span class="status" style="background-color: ${badgeColor}; color: white; padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: bold;">${escapeHtml(estado)}</span>
           ${huespedInfo}
           ${fechasInfo}
         </td>
@@ -793,8 +830,8 @@ async function enviarAvisoCheckIn(event) {
     const fechaFin = document.getElementById('checkin-fecha-fin').value;
     const huesped = document.getElementById('checkin-huesped').value;
 
-    if (new Date(fechaFin) <= new Date(fechaInicio)) {
-      alert('La fecha fin debe ser posterior a la fecha de inicio.');
+    if (!isValidDateRange(fechaInicio, fechaFin)) {
+      alert('Ingresa fechas válidas y asegúrate de que la fecha fin sea posterior a la fecha de inicio.');
       return;
     }
 
@@ -816,7 +853,7 @@ async function enviarAvisoCheckIn(event) {
         loadRooms();
       } else {
         const data = await res.json();
-        alert('Error: ' + (data.mensaje || 'No se pudo registrar el aviso'));
+        alert('Error: ' + (data.mensaje || data.error || 'No se pudo registrar el aviso'));
       }
     } catch (err) {
       if (err.message !== 'Sesión expirada') {
@@ -847,7 +884,7 @@ async function cancelarPreReserva(id, numeroApto) {
       loadRooms();
     } else {
       const data = await res.json();
-      alert('Error al cancelar: ' + (data.mensaje || 'No se pudo completar la operación'));
+      alert('Error al cancelar: ' + (data.mensaje || data.error || 'No se pudo completar la operación'));
     }
   } catch (err) {
     if (err.message !== 'Sesión expirada') {
@@ -899,7 +936,7 @@ function procesarEscaneoCedula(textoRaw, target) {
       const rawYYMMDD = matchFechaMRZ[1];
       gn = matchFechaMRZ[3].toUpperCase();
 
-      const yy = parseInt(rawYYMMDD.substring(0, 2));
+      const yy = parseInt(rawYYMMDD.substring(0, 2), 10);
       const mm = rawYYMMDD.substring(2, 4);
       const dd = rawYYMMDD.substring(4, 6);
 
@@ -960,7 +997,7 @@ async function obtenerManillasDisponibles() {
       return data
         .filter(m => (m.estado || 'libre').toLowerCase() === 'libre')
         .map(m => m.codigo_manilla)
-        .sort((a, b) => parseInt(a) - parseInt(b));
+        .sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
     }
   } catch (err) {
     if (err.message !== 'Sesión expirada') {
@@ -1051,23 +1088,23 @@ async function agregarFilaAcompanante(nom1 = '', nom2 = '', ap1 = '', ap2 = '', 
       <option value="DE" ${tipoDoc === 'DE' ? 'selected' : ''}>DE</option>
       <option value="RC" ${tipoDoc === 'RC' ? 'selected' : ''}>RC</option>
     </select>
-    <input type="text" class="acomp-doc" value="${doc}" oninput="procesarEscaneoCedula(this.value, '${idFila}')" placeholder="N° Doc / Escáner" required style="padding: 5px; border: 1px solid #007bff; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-apellido1" value="${ap1}" placeholder="1er Apellido" required style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-apellido2" value="${ap2}" placeholder="2do Apellido" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-nombre1" value="${nom1}" placeholder="1er Nombre" required style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-nombre2" value="${nom2}" placeholder="2do Nombre" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-gn" value="${gn}" placeholder="F/M" maxlength="1" style="padding: 5px; text-align:center; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-fdn" value="${fdn}" placeholder="DD/MM/AAAA" style="padding: 5px; text-align:center; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-rh" value="${rh}" placeholder="O+" style="padding: 5px; text-align:center; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-pais" value="${pais}" placeholder="País" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-ciudad" value="${ciudad}" placeholder="Ciudad" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-manilla" value="${manilla}" placeholder="Manilla" required style="padding: 5px; border: 1px solid #007bff; border-radius: 3px; font-size: 11px; font-weight: bold; color: #007bff;">
-    <input type="text" class="acomp-tel" value="${tel}" placeholder="Teléfono" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-doc" value="${escapeHtml(doc)}" oninput="procesarEscaneoCedula(this.value, '${escapeJs(idFila)}')" placeholder="N° Doc / Escáner" required style="padding: 5px; border: 1px solid #007bff; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-apellido1" value="${escapeHtml(ap1)}" placeholder="1er Apellido" required style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-apellido2" value="${escapeHtml(ap2)}" placeholder="2do Apellido" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-nombre1" value="${escapeHtml(nom1)}" placeholder="1er Nombre" required style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-nombre2" value="${escapeHtml(nom2)}" placeholder="2do Nombre" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-gn" value="${escapeHtml(gn)}" placeholder="F/M" maxlength="1" style="padding: 5px; text-align:center; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-fdn" value="${escapeHtml(fdn)}" placeholder="DD/MM/AAAA" style="padding: 5px; text-align:center; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-rh" value="${escapeHtml(rh)}" placeholder="O+" style="padding: 5px; text-align:center; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-pais" value="${escapeHtml(pais)}" placeholder="País" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-ciudad" value="${escapeHtml(ciudad)}" placeholder="Ciudad" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-manilla" value="${escapeHtml(manilla)}" placeholder="Manilla" required style="padding: 5px; border: 1px solid #007bff; border-radius: 3px; font-size: 11px; font-weight: bold; color: #007bff;">
+    <input type="text" class="acomp-tel" value="${escapeHtml(tel)}" placeholder="Teléfono" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
 
     <input type="hidden" class="acomp-foto-input" value="">
-    <button type="button" id="btn-foto-${idFila}" onclick="abrirModalCamara('acomp', '${idFila}')" style="background:#17a2b8; color:white; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-size:10px; font-weight:bold;" title="Tomar foto">📷</button>
+    <button type="button" id="btn-foto-${escapeHtml(idFila)}" onclick="abrirModalCamara('acomp', '${escapeJs(idFila)}')" style="background:#17a2b8; color:white; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-size:10px; font-weight:bold;" title="Tomar foto">📷</button>
 
-    <button type="button" onclick="document.getElementById('${idFila}').remove()" style="background: #dc3545; color: white; border: none; border-radius: 3px; padding: 5px 8px; cursor: pointer; font-weight: bold;" title="Quitar">✕</button>
+    <button type="button" onclick="document.getElementById('${escapeJs(idFila)}').remove()" style="background: #dc3545; color: white; border: none; border-radius: 3px; padding: 5px 8px; cursor: pointer; font-weight: bold;" title="Quitar">✕</button>
   `;
 
   contenedor.appendChild(div);
@@ -1081,7 +1118,7 @@ async function abrirModalRecepcionCheckIn(roomId, huespedPreReserva = '', fIngre
 
   setVal('checkin-op-room-id', roomId);
 
-  const partesNom = (huespedPreReserva || '').trim().split(' ');
+  const partesNom = (huespedPreReserva || '').trim().split(/\s+/).filter(Boolean);
   setVal('checkin-op-nombre1', partesNom[0] || '');
   setVal('checkin-op-nombre2', partesNom[1] || '');
   setVal('checkin-op-apellido1', partesNom[2] || '');
@@ -1140,7 +1177,7 @@ function realizarCheckIn(id) {
 }
 
 function confirmarIngresoHuesped(id) {
-  const habitacion = allRooms.find(r => r.id === id || r._id === id);
+  const habitacion = allRooms.find(r => String(r.id ?? r._id) === String(id));
   const huesped = habitacion ? (habitacion.proximo_huesped || '') : '';
   const fIngreso = habitacion ? (habitacion.fecha_ingreso || '') : '';
   const fSalida = habitacion ? (habitacion.fecha_salida || '') : '';
@@ -1184,7 +1221,6 @@ async function guardarCheckInOficial(event) {
     const observaciones = getVal('checkin-op-obs');
     const email = `huesped_${documento}@${getBuildingEmailDomain()}`;
 
-    // 1. Validar boleta obligatoria
     const boletaLimpia = (boleta || '').trim();
     if (!boletaLimpia) {
       alert('El número de boleta es obligatorio para realizar el Check-In.');
@@ -1192,14 +1228,12 @@ async function guardarCheckInOficial(event) {
       return;
     }
 
-    // 2. Validar fechas antes de crear cliente
-    if (!fecha_entrada || !fecha_salida || new Date(fecha_salida) <= new Date(fecha_entrada)) {
-      alert('La fecha de salida debe ser posterior a la fecha de entrada.');
+    if (!isValidDateRange(fecha_entrada, fecha_salida)) {
+      alert('Ingresa fechas válidas y asegúrate de que la fecha de salida sea posterior a la fecha de entrada.');
       document.getElementById('checkin-op-salida')?.focus();
       return;
     }
 
-    // 3. Recolectar acompañantes y validar manillas duplicadas en el mismo Check-In
     const filasAcompanantes = document.querySelectorAll('#contenedor-acompanantes > div');
     const acompanantes = [];
     const manillasUsadasEnRegistro = new Set();
@@ -1259,7 +1293,6 @@ async function guardarCheckInOficial(event) {
       }
     }
 
-    // 4. Verificar que la boleta pertenezca al apartamento y esté disponible antes de crear el cliente
     const validacionBoleta = await verificarBoletaParaHabitacion(boletaLimpia, habitacion_id);
     if (!validacionBoleta.valida) {
       alert(validacionBoleta.mensaje);
@@ -1393,28 +1426,28 @@ async function cargarOcupantesActuales(reservaId) {
     const manillaTitular = reserva.manilla_titular || 'N/A';
     const telTitular = reserva.cliente_telefono || reserva.telefono || '';
     const extraInfo = [
-      telTitular ? `Tel: ${telTitular}` : '',
-      reserva.boleta ? `Boleta: ${reserva.boleta}` : '',
-      reserva.vehiculo === 'SI' ? `Vehículo${reserva.placa ? ` (${reserva.placa})` : ''}` : ''
+      telTitular ? `Tel: ${escapeHtml(telTitular)}` : '',
+      reserva.boleta ? `Boleta: ${escapeHtml(reserva.boleta)}` : '',
+      reserva.vehiculo === 'SI' ? `Vehículo${reserva.placa ? ` (${escapeHtml(reserva.placa)})` : ''}` : ''
     ].filter(Boolean).join(' · ');
 
     const fotoTitularHtml = reserva.foto_titular
-      ? `<img src="${reserva.foto_titular}" onclick="verFotoCompleta('${reserva.foto_titular}')" style="width:38px; height:38px; border-radius:50%; object-fit:cover; border:2px solid #28a745; cursor:pointer;" title="Clic para ampliar foto del titular">`
+      ? `<img src="${escapeHtml(reserva.foto_titular)}" onclick="verFotoCompleta('${escapeJs(reserva.foto_titular)}')" style="width:38px; height:38px; border-radius:50%; object-fit:cover; border:2px solid #28a745; cursor:pointer;" title="Clic para ampliar foto del titular">`
       : '<span style="color:#999; font-size:11px;">Sin foto</span>';
 
     filaTitular = `
       <tr style="background: #f0fdf4;">
         <td>
           <span style="background:#28a745; color:white; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:bold; display:inline-block; margin-bottom:2px;">👑 TITULAR</span><br>
-          <strong>${tipoDocTitular} ${docTitular}</strong>
+          <strong>${escapeHtml(tipoDocTitular)} ${escapeHtml(docTitular)}</strong>
         </td>
-        <td><strong style="color: #28a745;">📿 #${manillaTitular}</strong></td>
+        <td><strong style="color: #28a745;">📿 #${escapeHtml(manillaTitular)}</strong></td>
         <td>
-          <strong>${nombreTitular}</strong>
+          <strong>${escapeHtml(nombreTitular)}</strong>
           ${extraInfo ? `<br><small style="color:#555;">${extraInfo}</small>` : ''}
         </td>
         <td>—</td>
-        <td>${reserva.cliente_pais || 'COLOMBIA'}</td>
+        <td>${escapeHtml(reserva.cliente_pais || 'COLOMBIA')}</td>
         <td>${fotoTitularHtml}</td>
       </tr>
     `;
@@ -1435,16 +1468,16 @@ async function cargarOcupantesActuales(reservaId) {
 
       const filasAcomp = (ocupantes || []).map(o => {
         const fotoMini = o.foto
-          ? `<img src="${o.foto}" onclick="verFotoCompleta('${o.foto}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #007bff; cursor:pointer;" title="Clic para ampliar foto">`
+          ? `<img src="${escapeHtml(o.foto)}" onclick="verFotoCompleta('${escapeJs(o.foto)}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #007bff; cursor:pointer;" title="Clic para ampliar foto">`
           : '<span style="color:#999; font-size:11px;">Sin foto</span>';
 
         return `
           <tr>
-            <td><strong>${o.tipo_documento || 'CC'} ${o.documento || 'N/A'}</strong></td>
-            <td><strong style="color: #007bff;">📿 #${o.codigo_manilla || o.manilla || 'N/A'}</strong></td>
-            <td>${o.nombres || ''} ${o.apellidos || ''}</td>
-            <td>${o.edad || 'N/A'}</td>
-            <td>${o.pais || 'COLOMBIA'} (${o.ciudad || '-'})</td>
+            <td><strong>${escapeHtml(o.tipo_documento || 'CC')} ${escapeHtml(o.documento || 'N/A')}</strong></td>
+            <td><strong style="color: #007bff;">📿 #${escapeHtml(o.codigo_manilla || o.manilla || 'N/A')}</strong></td>
+            <td>${escapeHtml(o.nombres || '')} ${escapeHtml(o.apellidos || '')}</td>
+            <td>${escapeHtml(o.edad || 'N/A')}</td>
+            <td>${escapeHtml(o.pais || 'COLOMBIA')} (${escapeHtml(o.ciudad || '-')})</td>
             <td>${fotoMini}</td>
           </tr>
         `;
@@ -1519,7 +1552,7 @@ async function guardarNuevoAcompananteExistente(event) {
         loadHistorialReservas();
       } else {
         const errData = await res.json();
-        alert('Error: ' + (errData.error || 'No se pudo agregar el acompañante'));
+        alert('Error: ' + (errData.error || errData.mensaje || 'No se pudo agregar el acompañante'));
       }
     } catch (err) {
       if (err.message !== 'Sesión expirada') {
@@ -1574,6 +1607,8 @@ function abrirModalCamara(tipo, idFila = '') {
       </div>
     `;
     document.body.appendChild(modalCam);
+    document.getElementById('btn-ejecutar-captura')?.addEventListener('click', capturarFotoReal);
+    document.getElementById('btn-cerrar-camara')?.addEventListener('click', cerrarModalCamara);
   } else {
     modalCam.style.display = 'flex';
   }
@@ -1581,8 +1616,11 @@ function abrirModalCamara(tipo, idFila = '') {
   currentVideoElement = document.getElementById('cam-preview');
   currentCanvasElement = document.getElementById('cam-canvas');
 
-  document.getElementById('btn-ejecutar-captura').onclick = capturarFotoReal;
-  document.getElementById('btn-cerrar-camara').onclick = cerrarModalCamara;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    alert('Este navegador no soporta acceso a la cámara.');
+    cerrarModalCamara();
+    return;
+  }
 
   navigator.mediaDevices.getUserMedia({
     video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
@@ -1672,7 +1710,7 @@ async function cargarSelectHabitaciones() {
           const rId = r.id || r._id;
           const rNum = r.numero || r.room_number || 'S/N';
           const etiqueta = /^apto/i.test(String(rNum).trim()) ? rNum : `Apto ${rNum}`;
-          return `<option value="${rId}">${etiqueta}</option>`;
+          return `<option value="${escapeHtml(rId)}">${escapeHtml(etiqueta)}</option>`;
         })
       ).join('');
     }
@@ -1687,10 +1725,10 @@ async function registrarBoletasMasivas(event) {
   event.preventDefault();
   await ejecutarConBloqueoBoton(event, 'Creando boletas...', async () => {
     const habitacion_id = document.getElementById('input-boleta-habitacion-id').value;
-    const inicio = parseInt(document.getElementById('input-boleta-inicio').value);
-    const fin = parseInt(document.getElementById('input-boleta-fin').value);
+    const inicio = parseInt(document.getElementById('input-boleta-inicio').value, 10);
+    const fin = parseInt(document.getElementById('input-boleta-fin').value, 10);
 
-    if (fin < inicio) {
+    if (Number.isNaN(inicio) || Number.isNaN(fin) || fin < inicio) {
       alert('La boleta final no puede ser menor que la boleta inicial.');
       return;
     }
@@ -1709,7 +1747,7 @@ async function registrarBoletasMasivas(event) {
         document.getElementById('form-boleta').reset();
         await cargarBoletas();
       } else {
-        alert('Error: ' + (data.error || 'No se pudieron crear las boletas'));
+        alert('Error: ' + (data.error || data.mensaje || 'No se pudieron crear las boletas'));
       }
     } catch (err) {
       if (err.message !== 'Sesión expirada') {
@@ -1722,10 +1760,10 @@ async function registrarBoletasMasivas(event) {
 async function registrarManillasMasivas(event) {
   event.preventDefault();
   await ejecutarConBloqueoBoton(event, 'Creando manillas...', async () => {
-    const inicio = parseInt(document.getElementById('input-manilla-inicio').value);
-    const fin = parseInt(document.getElementById('input-manilla-fin').value);
+    const inicio = parseInt(document.getElementById('input-manilla-inicio').value, 10);
+    const fin = parseInt(document.getElementById('input-manilla-fin').value, 10);
 
-    if (fin < inicio) {
+    if (Number.isNaN(inicio) || Number.isNaN(fin) || fin < inicio) {
       alert('La manilla final no puede ser menor que la manilla inicial.');
       return;
     }
@@ -1744,7 +1782,7 @@ async function registrarManillasMasivas(event) {
         document.getElementById('form-manilla').reset();
         await cargarManillas();
       } else {
-        alert('Error: ' + (data.error || 'No se pudieron registrar las manillas'));
+        alert('Error: ' + (data.error || data.mensaje || 'No se pudieron registrar las manillas'));
       }
     } catch (err) {
       if (err.message !== 'Sesión expirada') {
@@ -1789,8 +1827,8 @@ async function cargarBoletas() {
 
         return `
           <tr>
-            <td><strong>${b.numero_boleta}</strong></td>
-            <td>${habitacionTexto}</td>
+            <td><strong>${escapeHtml(b.numero_boleta)}</strong></td>
+            <td>${escapeHtml(habitacionTexto)}</td>
             <td>${estadoBadge}</td>
           </tr>
         `;
@@ -1830,7 +1868,7 @@ async function cargarManillas() {
 
         return `
           <tr>
-            <td><strong>${m.codigo_manilla}</strong></td>
+            <td><strong>${escapeHtml(m.codigo_manilla)}</strong></td>
             <td>${estadoBadge}</td>
           </tr>
         `;
@@ -1859,7 +1897,7 @@ function closeCheckInModal() {
 
 function toggleSelectAll(source) {
   const checkboxes = document.querySelectorAll('.room-checkbox');
-  checkboxes.forEach(cb => cb.checked = source.checked);
+  checkboxes.forEach(cb => { cb.checked = source.checked; });
 }
 
 async function eliminarSeleccionados() {
@@ -1953,7 +1991,7 @@ async function saveRoom(event) {
         loadRooms();
       } else {
         const data = await res.json();
-        alert('Error al guardar: ' + (data.mensaje || 'Error desconocido'));
+        alert('Error al guardar: ' + (data.mensaje || data.error || 'Error desconocido'));
       }
     } catch (err) {
       if (err.message !== 'Sesión expirada') {
@@ -2111,8 +2149,8 @@ function exportarReservasCSV() {
     r.cliente_documento || r.documento || '',
     r.manilla_titular || '',
     r.boleta || '',
-    r.fecha_entrada ? r.fecha_entrada.split('T')[0] : '',
-    r.fecha_salida ? r.fecha_salida.split('T')[0] : '',
+    r.fecha_entrada ? String(r.fecha_entrada).split('T')[0] : '',
+    r.fecha_salida ? String(r.fecha_salida).split('T')[0] : '',
     r.estado || '',
     r.vehiculo || 'NO',
     r.placa || ''
@@ -2172,30 +2210,30 @@ function renderTablaHistorial(lista) {
     const docCliente = item.cliente_documento || item.documento || '';
     const numeroHabitacion = item.habitacion_numero || item.habitacion_id || 'N/A';
     const ordenEdificio = item.numero_orden_edificio ?? item.id;
-    const boletaInfo = item.boleta ? ` · Boleta #${item.boleta}` : '';
-    const fechaEntrada = item.fecha_entrada ? item.fecha_entrada.split('T')[0] : 'N/A';
-    const fechaSalida = item.fecha_salida ? item.fecha_salida.split('T')[0] : 'N/A';
+    const boletaInfo = item.boleta ? ` · Boleta #${escapeHtml(item.boleta)}` : '';
+    const fechaEntrada = item.fecha_entrada ? String(item.fecha_entrada).split('T')[0] : 'N/A';
+    const fechaSalida = item.fecha_salida ? String(item.fecha_salida).split('T')[0] : 'N/A';
 
     return `
       <tr>
         <td>
-          <span style="background:#1a365d; color:white; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:bold;">Reg #${ordenEdificio}</span><br>
-          <strong>Apto ${numeroHabitacion}</strong><br>
-          <small style="color:#666;">ID: ${item.id}${boletaInfo}</small>
+          <span style="background:#1a365d; color:white; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:bold;">Reg #${escapeHtml(ordenEdificio)}</span><br>
+          <strong>Apto ${escapeHtml(numeroHabitacion)}</strong><br>
+          <small style="color:#666;">ID: ${escapeHtml(item.id)}${boletaInfo}</small>
         </td>
         <td>
-          <strong>${cliente}</strong>
-          ${docCliente ? `<br><small style="color:#666;">Doc: ${docCliente}</small>` : ''}
+          <strong>${escapeHtml(cliente)}</strong>
+          ${docCliente ? `<br><small style="color:#666;">Doc: ${escapeHtml(docCliente)}</small>` : ''}
         </td>
         <td>
-          <button onclick="abrirModalGestionAcompanantes(${item.id}, '${numeroHabitacion}')" style="background:#6f42c1; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">
+          <button onclick="abrirModalGestionAcompanantes('${escapeJs(item.id)}', '${escapeJs(numeroHabitacion)}')" style="background:#6f42c1; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">
             👥 Acompañantes / Manillas
           </button>
         </td>
-        <td>📅 ${fechaEntrada} ➔ ${fechaSalida}</td>
+        <td>📅 ${escapeHtml(fechaEntrada)} ➔ ${escapeHtml(fechaSalida)}</td>
         <td>${estadoBadge}</td>
         <td>
-          <button onclick="descargarComprobantePDF(${item.id})" style="background:#17a2b8; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:12px;">
+          <button onclick="descargarComprobantePDF('${escapeJs(item.id)}')" style="background:#17a2b8; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:12px;">
             📄 Ver Comprobante
           </button>
         </td>
@@ -2211,8 +2249,13 @@ async function descargarComprobantePDF(reservaId) {
     });
 
     if (response.ok) {
+      if (currentPdfObjectUrl) {
+        window.URL.revokeObjectURL(currentPdfObjectUrl);
+      }
+
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
+      currentPdfObjectUrl = url;
 
       const iframe = document.getElementById('pdf-viewer-frame');
       if (iframe) iframe.src = url;
@@ -2242,6 +2285,12 @@ function closePdfModal() {
     modal.classList.add('hidden');
     modal.style.display = 'none';
   }
+  const iframe = document.getElementById('pdf-viewer-frame');
+  if (iframe) iframe.src = '';
+  if (currentPdfObjectUrl) {
+    window.URL.revokeObjectURL(currentPdfObjectUrl);
+    currentPdfObjectUrl = null;
+  }
 }
 
 function updateKPIs(rooms) {
@@ -2249,9 +2298,13 @@ function updateKPIs(rooms) {
   const disponibles = rooms.filter(r => (r.estado || r.status || '').toLowerCase() === 'disponible').length;
   const ocupadas = rooms.filter(r => (r.estado || r.status || '').toLowerCase() === 'ocupada').length;
 
-  document.getElementById('kpi-total').innerText = total;
-  document.getElementById('kpi-disponibles').innerText = disponibles;
-  document.getElementById('kpi-ocupadas').innerText = ocupadas;
+  const elTotal = document.getElementById('kpi-total');
+  const elDisp = document.getElementById('kpi-disponibles');
+  const elOcup = document.getElementById('kpi-ocupadas');
+
+  if (elTotal) elTotal.innerText = total;
+  if (elDisp) elDisp.innerText = disponibles;
+  if (elOcup) elOcup.innerText = ocupadas;
 }
 
 const filtrarHabitaciones = debounce(() => {
@@ -2347,7 +2400,7 @@ function exportarVisitasCSV() {
     `${item.rol || ''} ${item.detalles ? '- ' + item.detalles : ''}`.trim(),
     item.autorizacion || '',
     item.estado || '',
-    item.creado_en ? item.creado_en.split('T')[0] : '',
+    item.creado_en ? String(item.creado_en).split('T')[0] : '',
     item.hora_entrada ? new Date(item.hora_entrada).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : '',
     item.hora_salida ? new Date(item.hora_salida).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : ''
   ]);
@@ -2377,7 +2430,7 @@ function cambiarPestanaVisitas(tipo) {
 }
 
 function escaparHtmlVisitas(valor) {
-  return String(valor ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return escapeHtml(valor);
 }
 
 async function actualizarSelectsApartamentosVisitas() {
@@ -2395,7 +2448,7 @@ async function actualizarSelectsApartamentosVisitas() {
   selects.forEach(select => {
     if (!select) return;
     select.innerHTML = '<option value="">Seleccione apartamento...</option>' +
-      nombres.map(nombre => `<option value="${nombre}">${nombre}</option>`).join('');
+      nombres.map(nombre => `<option value="${escapeHtml(nombre)}">${escapeHtml(nombre)}</option>`).join('');
   });
 }
 
@@ -2538,7 +2591,7 @@ async function guardarRegistroEmpleado(event) {
         alert('¡Entrada de personal registrada con éxito en la base de datos!');
       } else {
         const data = await res.json();
-        alert('Error: ' + (data.error || 'No se pudo registrar el ingreso'));
+        alert('Error: ' + (data.error || data.mensaje || 'No se pudo registrar el ingreso'));
       }
     } catch (err) {
       if (err.message !== 'Sesión expirada') {
@@ -2596,7 +2649,7 @@ async function guardarRegistroVisitante(event) {
         }
       } else {
         const data = await res.json();
-        alert('Error: ' + (data.error || 'No se pudo registrar el visitante'));
+        alert('Error: ' + (data.error || data.mensaje || 'No se pudo registrar el visitante'));
       }
     } catch (err) {
       if (err.message !== 'Sesión expirada') {
@@ -2674,20 +2727,20 @@ function renderTablaVisitas() {
 
     let accionBtn = '<span style="color: #666; font-size: 11px;">—</span>';
     if (textoEstado === 'En Torre') {
-      accionBtn = `<button onclick="marcarSalidaVisita(${item.id})" style="background:#dc3545; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">🚪 Registrar Salida</button>`;
+      accionBtn = `<button onclick="marcarSalidaVisita('${escapeJs(item.id)}')" style="background:#dc3545; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">🚪 Registrar Salida</button>`;
     } else if (item.autorizacion === 'Pendiente') {
       accionBtn = `
-        <button onclick="resolverAutorizacionVisita(${item.id}, 'Autorizado')" style="background:#28a745; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px; margin-right:4px;">✅ Autorizar</button>
-        <button onclick="resolverAutorizacionVisita(${item.id}, 'Rechazado')" style="background:#6c757d; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">⛔ Denegar</button>`;
+        <button onclick="resolverAutorizacionVisita('${escapeJs(item.id)}', 'Autorizado')" style="background:#28a745; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px; margin-right:4px;">✅ Autorizar</button>
+        <button onclick="resolverAutorizacionVisita('${escapeJs(item.id)}', 'Rechazado')" style="background:#6c757d; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">⛔ Denegar</button>`;
     } else if (textoEstado === 'Retirado') {
       accionBtn = '<span style="color: #666; font-size: 11px;">Salida registrada</span>';
     }
 
     const horaEntradaFmt = item.hora_entrada ? new Date(item.hora_entrada).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
-    const fechaFmt = item.creado_en ? item.creado_en.split('T')[0] : '';
+    const fechaFmt = item.creado_en ? String(item.creado_en).split('T')[0] : '';
 
     const fotoMini = item.foto
-      ? `<img src="${item.foto}" onclick="verFotoCompleta('${item.foto}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #28a745; cursor:pointer;" title="Clic para ampliar foto">`
+      ? `<img src="${e(item.foto)}" onclick="verFotoCompleta('${escapeJs(item.foto)}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #28a745; cursor:pointer;" title="Clic para ampliar foto">`
       : '<span style="color:#999; font-size:11px;">Sin foto</span>';
 
     return `
@@ -2774,7 +2827,7 @@ async function cargarReportesDashboard() {
       let totalVisitas = 0;
       if (Array.isArray(data.visitas)) {
         data.visitas.forEach(v => {
-          const cant = parseInt(v.cantidad || v.count || 0);
+          const cant = parseInt(v.cantidad || v.count || 0, 10);
           totalVisitas += cant;
           if ((v.estado || '').toLowerCase() === 'en torre') {
             activas += cant;
@@ -2857,7 +2910,7 @@ async function cargarAuditoriaLogs() {
         const errBody = await res.json();
         if (errBody.mensaje || errBody.error) msg = errBody.mensaje || errBody.error;
       } catch {}
-      tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:14px; text-align:center; color:#dc2626;">${escaparHtmlVisitas(msg)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:14px; text-align:center; color:#dc2626;">${escapeHtml(msg)}</td></tr>`;
       return;
     }
 
@@ -2869,7 +2922,7 @@ async function cargarAuditoriaLogs() {
       return;
     }
 
-    const e = escaparHtmlVisitas;
+    const e = escapeHtml;
     tbody.innerHTML = logs.map(l => {
       const rawFecha = l.creado_en || l.fecha || l.created_at || l.timestamp;
       const fecha = rawFecha ? new Date(rawFecha).toLocaleString('es-CO') : '—';

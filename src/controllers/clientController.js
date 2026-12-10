@@ -32,15 +32,23 @@ const crearCliente = async (req, res) => {
 
     try {
       const clienteExiste = await db.query(
-        'SELECT * FROM clientes WHERE documento = $1 OR email = $2 LIMIT 1',
-        [documento, emailCliente]
+        'SELECT * FROM clientes WHERE edificio_id = $1 AND (documento = $2 OR email = $3) LIMIT 1',
+        [edificioId, documento, emailCliente]
       );
 
       if (clienteExiste.rows.length > 0) {
+        const actualizado = await db.query(
+          `UPDATE clientes
+           SET nombre = COALESCE(NULLIF($1, ''), nombre),
+               telefono = COALESCE(NULLIF($2, ''), telefono)
+           WHERE id = $3
+           RETURNING *`,
+          [nombre, telefono, clienteExiste.rows[0].id]
+        );
         return res.status(200).json({
-          mensaje: 'Cliente existente recuperado.',
-          cliente: clienteExiste.rows[0],
-          id: clienteExiste.rows[0].id
+          mensaje: 'Cliente existente recuperado y actualizado.',
+          cliente: actualizado.rows[0],
+          id: actualizado.rows[0].id
         });
       }
 
@@ -72,6 +80,7 @@ const crearCliente = async (req, res) => {
       if (err.code !== '42703') throw err;
     }
 
+    // Fallback si la tabla clientes aún no tiene columna edificio_id
     const clienteExiste = await db.query(
       'SELECT * FROM clientes WHERE documento = $1 OR email = $2 LIMIT 1',
       [documento, emailCliente]

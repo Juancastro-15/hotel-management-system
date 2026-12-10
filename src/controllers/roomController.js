@@ -168,8 +168,34 @@ const actualizarHabitacion = async (req, res) => {
       nombres_propietario,
       apellidos_propietario,
       email_propietario,
-      celular_propietario
+      celular_propietario,
+      proximo_huesped,
+      fecha_ingreso,
+      fecha_salida
     } = req.body;
+
+    const tieneProximoHuesped = Object.prototype.hasOwnProperty.call(req.body, 'proximo_huesped');
+    const tieneFechaIngreso = Object.prototype.hasOwnProperty.call(req.body, 'fecha_ingreso');
+    const tieneFechaSalida = Object.prototype.hasOwnProperty.call(req.body, 'fecha_salida');
+
+    const params = [
+      numero ?? null,
+      tipo ?? null,
+      precio_noche ?? null,
+      estado ?? null,
+      descripcion ?? null,
+      nombres_propietario ?? null,
+      apellidos_propietario ?? null,
+      email_propietario ?? null,
+      celular_propietario ?? null,
+      tieneProximoHuesped,
+      tieneProximoHuesped ? proximo_huesped : null,
+      tieneFechaIngreso,
+      tieneFechaIngreso ? fecha_ingreso : null,
+      tieneFechaSalida,
+      tieneFechaSalida ? fecha_salida : null,
+      id
+    ];
 
     let query = `
       UPDATE habitaciones
@@ -181,21 +207,12 @@ const actualizarHabitacion = async (req, res) => {
           nombres_propietario = COALESCE($6, nombres_propietario),
           apellidos_propietario = COALESCE($7, apellidos_propietario),
           email_propietario = COALESCE($8, email_propietario),
-          celular_propietario = COALESCE($9, celular_propietario)
-      WHERE id = $10
+          celular_propietario = COALESCE($9, celular_propietario),
+          proximo_huesped = CASE WHEN $10 THEN $11 ELSE proximo_huesped END,
+          fecha_ingreso = CASE WHEN $12 THEN $13 ELSE fecha_ingreso END,
+          fecha_salida = CASE WHEN $14 THEN $15 ELSE fecha_salida END
+      WHERE id = $16
     `;
-    const params = [
-      numero,
-      tipo,
-      precio_noche,
-      estado,
-      descripcion,
-      nombres_propietario,
-      apellidos_propietario,
-      email_propietario,
-      celular_propietario,
-      id
-    ];
 
     if (edificioId) {
       params.push(edificioId);
