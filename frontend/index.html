@@ -864,9 +864,10 @@
                 <option value="RC">RC</option>
               </select>
             </div>
+           
             <div>
               <label style="font-size: 11px; font-weight: bold;">N° Documento (Escáner):</label>
-              <input type="text" id="add-acomp-doc" required placeholder="C.C. / Pasaporte" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;">
+              <input type="text" id="add-acomp-doc" oninput="procesarEscaneoCedula(this.value, 'nuevo-acomp')" required placeholder="C.C. / Pasaporte" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;">
             </div>
             <div>
               <label style="font-size: 11px; font-weight: bold;"># Manilla:</label>

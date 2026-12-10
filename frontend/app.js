@@ -1296,7 +1296,7 @@ function parsearMRZ(texto) {
   // 1) Formato Pasaporte / Documento TD3 (líneas de 44 chars o secuencia P<PAISAPELLIDOS<<NOMBRES)
   // Ejemplo: P<CANDOE<<JOHN<MICHAEL<<<<<<<<<<<<<<<<<<<< / 12345678<2CAN9005157M3001015<<<<<<<<<<<<<<04
   const mrzPasaporteNombre = limpio.match(
-    /\b([PVAC])[<]([A-Z]{3})([A-Z<]+)<<([A-Z<]+)/
+    /(?:^|[^A-Z0-9])([PVAC])<([A-Z]{3})([A-ZÁÉÍÓÚÑ<]+?)<<([A-ZÁÉÍÓÚÑ<]+)/
   );
   if (mrzPasaporteNombre) {
     res.tipoDoc = mrzPasaporteNombre[1] === 'P' ? 'PA' : 'CE';
@@ -1375,6 +1375,18 @@ function parsearMRZ(texto) {
   }
 
   return res;
+}
+
+function seleccionarTipoDoc(elementIdOrEl, nuevoValor) {
+  const el = typeof elementIdOrEl === 'string'
+    ? document.getElementById(elementIdOrEl)
+    : elementIdOrEl;
+  if (!el || !nuevoValor) return;
+  const existe = Array.from(el.options).some(opt => opt.value === nuevoValor);
+  if (existe) {
+    el.value = nuevoValor;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 }
 
 function procesarEscaneoCedula(textoRaw, target) {
@@ -1464,7 +1476,7 @@ function procesarEscaneoCedula(textoRaw, target) {
   }
 
   if (target === 'titular') {
-    if (tipoDoc) setElementValue('checkin-op-tipo-doc', tipoDoc);
+    if (tipoDoc) seleccionarTipoDoc('checkin-op-tipo-doc', tipoDoc);
     if (doc) setElementValue('checkin-op-documento', doc);
     if (ap1) setElementValue('checkin-op-apellido1', ap1);
     if (ap2) setElementValue('checkin-op-apellido2', ap2);
@@ -1477,7 +1489,8 @@ function procesarEscaneoCedula(textoRaw, target) {
   } else if (typeof target === 'string' && target.startsWith('acomp-')) {
     const fila = document.getElementById(target);
     if (fila) {
-      if (tipoDoc && fila.querySelector('.acomp-tipo-doc')) fila.querySelector('.acomp-tipo-doc').value = tipoDoc;
+      const selectAcomp = fila.querySelector('.acomp-tipo-doc');
+      if (tipoDoc && selectAcomp) seleccionarTipoDoc(selectAcomp, tipoDoc);
       if (doc) fila.querySelector('.acomp-doc').value = doc;
       if (ap1) fila.querySelector('.acomp-apellido1').value = ap1;
       if (ap2) fila.querySelector('.acomp-apellido2').value = ap2;
@@ -1487,6 +1500,29 @@ function procesarEscaneoCedula(textoRaw, target) {
       if (fdn) fila.querySelector('.acomp-fdn').value = fdn;
       if (rh) fila.querySelector('.acomp-rh').value = rh;
       if (pais && fila.querySelector('.acomp-pais')) fila.querySelector('.acomp-pais').value = pais;
+    }
+  } else if (target === 'nuevo-acomp') {
+    if (tipoDoc) seleccionarTipoDoc('add-acomp-tipo-doc', tipoDoc);
+    if (doc) setElementValue('add-acomp-doc', doc);
+    if (ap1) setElementValue('add-acomp-apellido1', ap1);
+    if (ap2) setElementValue('add-acomp-apellido2', ap2);
+    if (nom1) setElementValue('add-acomp-nombre1', nom1);
+    if (nom2) setElementValue('add-acomp-nombre2', nom2);
+    if (pais) setElementValue('add-acomp-pais', pais);
+
+    if (fdn && fdn.includes('/')) {
+      const [dd, mm, yyyy] = fdn.split('/').map(Number);
+      if (dd && mm && yyyy) {
+        const hoy = new Date();
+        let edad = hoy.getFullYear() - yyyy;
+        const mesDiff = (hoy.getMonth() + 1) - mm;
+        if (mesDiff < 0 || (mesDiff === 0 && hoy.getDate() < dd)) {
+          edad--;
+        }
+        if (edad >= 0 && edad <= 120) {
+          setElementValue('add-acomp-edad', edad);
+        }
+      }
     }
   }
 }
