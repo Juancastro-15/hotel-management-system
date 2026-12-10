@@ -13,6 +13,16 @@ let isHandlingSessionExpiry = false;
 let keepAliveIntervalId = null;
 let currentPdfObjectUrl = null;
 
+function setElementText(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.innerText = text ?? '';
+}
+
+function setElementValue(id, value) {
+  const el = document.getElementById(id);
+  if (el) el.value = value ?? '';
+}
+
 function escapeHtml(valor) {
   return String(valor ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;',
@@ -672,11 +682,11 @@ async function guardarNuevoUsuarioAdmin(event) {
 }
 
 function openUserModal(id, nombre, email, rol) {
-  document.getElementById('edit-user-id').value = id;
-  document.getElementById('edit-user-nombre').value = nombre;
-  document.getElementById('edit-user-email').value = email;
-  document.getElementById('edit-user-rol').value = rol.includes('admin') ? 'admin' : (rol.includes('recep') ? 'recepcionista' : 'propietario');
-  document.getElementById('edit-user-password').value = '';
+  setElementValue('edit-user-id', id);
+  setElementValue('edit-user-nombre', nombre);
+  setElementValue('edit-user-email', email);
+  setElementValue('edit-user-rol', rol.includes('admin') ? 'admin' : (rol.includes('recep') ? 'recepcionista' : 'propietario'));
+  setElementValue('edit-user-password', '');
 
   cargarApartamentosEnModalUsuario(id, email);
 
@@ -692,12 +702,15 @@ function openUserModal(id, nombre, email, rol) {
   }
 
   const modal = document.getElementById('user-modal');
-  modal.classList.remove('hidden');
-  modal.style.display = 'flex';
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.style.display = 'flex';
+  }
 }
 
 function closeUserModal() {
   const modal = document.getElementById('user-modal');
+  if (!modal) return;
   modal.classList.add('hidden');
   modal.style.display = 'none';
 }
@@ -1295,14 +1308,14 @@ function procesarEscaneoCedula(textoRaw, target) {
   }
 
   if (target === 'titular') {
-    if (doc) document.getElementById('checkin-op-documento').value = doc;
-    if (ap1) document.getElementById('checkin-op-apellido1').value = ap1;
-    if (ap2) document.getElementById('checkin-op-apellido2').value = ap2;
-    if (nom1) document.getElementById('checkin-op-nombre1').value = nom1;
-    if (nom2) document.getElementById('checkin-op-nombre2').value = nom2;
-    if (gn) document.getElementById('checkin-op-gn').value = gn;
-    if (fdn) document.getElementById('checkin-op-fdn').value = fdn;
-    if (rh) document.getElementById('checkin-op-rh').value = rh;
+    if (doc) setElementValue('checkin-op-documento', doc);
+    if (ap1) setElementValue('checkin-op-apellido1', ap1);
+    if (ap2) setElementValue('checkin-op-apellido2', ap2);
+    if (nom1) setElementValue('checkin-op-nombre1', nom1);
+    if (nom2) setElementValue('checkin-op-nombre2', nom2);
+    if (gn) setElementValue('checkin-op-gn', gn);
+    if (fdn) setElementValue('checkin-op-fdn', fdn);
+    if (rh) setElementValue('checkin-op-rh', rh);
   } else if (typeof target === 'string' && target.startsWith('acomp-')) {
     const fila = document.getElementById(target);
     if (fila) {
@@ -1597,33 +1610,28 @@ async function agregarFilaAcompanante(nom1 = '', nom2 = '', ap1 = '', ap2 = '', 
 }
 
 async function abrirModalRecepcionCheckIn(roomId, huespedPreReserva = '', fIngreso = '', fSalida = '') {
-  const setVal = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.value = val;
-  };
-
-  setVal('checkin-op-room-id', roomId);
+  setElementValue('checkin-op-room-id', roomId);
 
   const partesNom = (huespedPreReserva || '').trim().split(/\s+/).filter(Boolean);
-  setVal('checkin-op-nombre1', partesNom[0] || '');
-  setVal('checkin-op-nombre2', partesNom[1] || '');
-  setVal('checkin-op-apellido1', partesNom[2] || '');
-  setVal('checkin-op-apellido2', partesNom[3] || '');
+  setElementValue('checkin-op-nombre1', partesNom[0] || '');
+  setElementValue('checkin-op-nombre2', partesNom[1] || '');
+  setElementValue('checkin-op-apellido1', partesNom[2] || '');
+  setElementValue('checkin-op-apellido2', partesNom[3] || '');
 
   const hoy = new Date().toISOString().split('T')[0];
-  setVal('checkin-op-entrada', fIngreso || hoy);
-  setVal('checkin-op-salida', fSalida || hoy);
-  setVal('checkin-op-documento', '');
-  setVal('checkin-op-gn', '');
-  setVal('checkin-op-fdn', '');
-  setVal('checkin-op-rh', '');
-  setVal('checkin-op-pais', 'COLOMBIA');
-  setVal('checkin-op-ciudad', '');
-  setVal('checkin-op-telefono', '');
-  setVal('checkin-op-boleta', '');
-  setVal('checkin-op-placa', '');
-  setVal('checkin-op-obs', '');
-  setVal('checkin-op-foto-input', '');
+  setElementValue('checkin-op-entrada', fIngreso || hoy);
+  setElementValue('checkin-op-salida', fSalida || hoy);
+  setElementValue('checkin-op-documento', '');
+  setElementValue('checkin-op-gn', '');
+  setElementValue('checkin-op-fdn', '');
+  setElementValue('checkin-op-rh', '');
+  setElementValue('checkin-op-pais', 'COLOMBIA');
+  setElementValue('checkin-op-ciudad', '');
+  setElementValue('checkin-op-telefono', '');
+  setElementValue('checkin-op-boleta', '');
+  setElementValue('checkin-op-placa', '');
+  setElementValue('checkin-op-obs', '');
+  setElementValue('checkin-op-foto-input', '');
 
   const btnFotoTitular = document.getElementById('btn-foto-titular');
   if (btnFotoTitular) {
@@ -1889,15 +1897,13 @@ async function guardarCheckInOficial(event) {
 }
 
 async function abrirModalGestionAcompanantes(reservaId, numeroApto) {
-  document.getElementById('acomp-reserva-id').value = reservaId;
-  document.getElementById('acomp-modal-title').innerText = `👥 Gestión de Acompañantes & Manillas - Apto ${numeroApto}`;
-  document.getElementById('form-nuevo-acompanante').reset();
+  setElementValue('acomp-reserva-id', reservaId);
+  setElementText('acomp-modal-title', `👥 Gestión de Acompañantes & Manillas - Apto ${numeroApto}`);
+  const formAcomp = document.getElementById('form-nuevo-acompanante');
+  if (formAcomp) formAcomp.reset();
 
-  const elPais = document.getElementById('add-acomp-pais');
-  if (elPais) elPais.value = 'COLOMBIA';
-
-  const elFoto = document.getElementById('add-acomp-foto-input');
-  if (elFoto) elFoto.value = '';
+  setElementValue('add-acomp-pais', 'COLOMBIA');
+  setElementValue('add-acomp-foto-input', '');
 
   const btnFotoAdd = document.getElementById('btn-foto-nuevo-acomp');
   if (btnFotoAdd) {
@@ -1906,8 +1912,7 @@ async function abrirModalGestionAcompanantes(reservaId, numeroApto) {
   }
 
   const libres = await obtenerManillasDisponibles();
-  const elManilla = document.getElementById('add-acomp-manilla');
-  if (elManilla) elManilla.value = libres[0] || '';
+  setElementValue('add-acomp-manilla', libres[0] || '');
 
   await cargarOcupantesActuales(reservaId);
 
@@ -1920,10 +1925,9 @@ async function abrirModalGestionAcompanantes(reservaId, numeroApto) {
 
 function closeGestionAcompanantesModal() {
   const modal = document.getElementById('gestion-acompanantes-modal');
-  if (modal) {
-    modal.classList.add('hidden');
-    modal.style.display = 'none';
-  }
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.style.display = 'none';
 }
 
 async function cargarOcupantesActuales(reservaId) {
@@ -2065,17 +2069,13 @@ async function guardarNuevoAcompananteExistente(event) {
         alert('¡Acompañante agregado y manilla asignada con éxito!');
         document.getElementById('form-nuevo-acompanante').reset();
 
-        const elPais = document.getElementById('add-acomp-pais');
-        if (elPais) elPais.value = 'COLOMBIA';
-
-        const elFoto = document.getElementById('add-acomp-foto-input');
-        if (elFoto) elFoto.value = '';
+        setElementValue('add-acomp-pais', 'COLOMBIA');
+        setElementValue('add-acomp-foto-input', '');
 
         await cargarOcupantesActuales(reserva_id);
         const libres = await obtenerManillasDisponibles();
 
-        const elManilla = document.getElementById('add-acomp-manilla');
-        if (elManilla) elManilla.value = libres[0] || '';
+        setElementValue('add-acomp-manilla', libres[0] || '');
 
         loadHistorialReservas();
       } else {
@@ -2410,15 +2410,18 @@ async function cargarManillas() {
 }
 
 function openCheckInModal(roomId, numero) {
-  document.getElementById('checkin-room-id').value = roomId;
-  document.getElementById('checkin-room-title').innerText = `Informar Próxima Reserva - Apto ${numero}`;
+  setElementValue('checkin-room-id', roomId);
+  setElementText('checkin-room-title', `Informar Próxima Reserva - Apto ${numero}`);
   const modal = document.getElementById('propietario-checkin-modal');
-  modal.classList.remove('hidden');
-  modal.style.display = 'flex';
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.style.display = 'flex';
+  }
 }
 
 function closeCheckInModal() {
   const modal = document.getElementById('propietario-checkin-modal');
+  if (!modal) return;
   modal.classList.add('hidden');
   modal.style.display = 'none';
 }
@@ -2455,32 +2458,40 @@ async function eliminarSeleccionados() {
 }
 
 function openRoomModal() {
-  document.getElementById('modal-title').innerText = 'Registrar Propiedad';
-  document.getElementById('room-id-edit').value = '';
-  document.getElementById('room-form').reset();
+  setElementText('modal-title', 'Registrar Propiedad');
+  setElementValue('room-id-edit', '');
+  const form = document.getElementById('room-form');
+  if (form) form.reset();
   const modal = document.getElementById('room-modal');
-  modal.classList.remove('hidden');
-  modal.style.display = 'flex';
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.style.display = 'flex';
+  }
 }
 
 function openEditRoomModal(id, numero, tipo, precio, nombres, apellidos, email, celular) {
-  document.getElementById('modal-title').innerText = 'Editar Propiedad';
-  document.getElementById('room-id-edit').value = id;
-  document.getElementById('room-number').value = numero || '';
-  document.getElementById('room-type').value = tipo || 'Apartamento';
-  document.getElementById('room-price').value = precio || '';
-  document.getElementById('owner-name').value = nombres || '';
-  document.getElementById('owner-lastname').value = apellidos || '';
-  document.getElementById('owner-email').value = email || '';
-  document.getElementById('owner-phone').value = celular || '';
+  setElementText('modal-title', 'Editar Propiedad');
+  setElementValue('room-id-edit', id);
+  setElementValue('room-number', numero);
+  setElementValue('room-type', tipo || 'Apartamento');
+  setElementValue('room-price', precio);
+  setElementValue('owner-name', nombres);
+  setElementValue('owner-lastname', apellidos);
+  setElementValue('owner-email', email);
+  setElementValue('owner-phone', celular);
 
   const modal = document.getElementById('room-modal');
+  if (!modal) {
+    console.warn('No se encontró el elemento #room-modal en el DOM.');
+    return;
+  }
   modal.classList.remove('hidden');
   modal.style.display = 'flex';
 }
 
 function closeRoomModal() {
   const modal = document.getElementById('room-modal');
+  if (!modal) return;
   modal.classList.add('hidden');
   modal.style.display = 'none';
 }
@@ -3041,13 +3052,13 @@ async function actualizarSelectsApartamentosVisitas() {
 
 async function abrirModalRegistroPersonal() {
   await actualizarSelectsApartamentosVisitas();
-  document.getElementById('emp-doc').value = '';
-  document.getElementById('emp-apellido1').value = '';
-  document.getElementById('emp-apellido2').value = '';
-  document.getElementById('emp-nombre1').value = '';
-  document.getElementById('emp-nombre2').value = '';
-  document.getElementById('emp-detalles').value = '';
-  document.getElementById('emp-foto-input').value = '';
+  setElementValue('emp-doc', '');
+  setElementValue('emp-apellido1', '');
+  setElementValue('emp-apellido2', '');
+  setElementValue('emp-nombre1', '');
+  setElementValue('emp-nombre2', '');
+  setElementValue('emp-detalles', '');
+  setElementValue('emp-foto-input', '');
 
   const btnFotoEmp = document.getElementById('btn-foto-emp');
   if (btnFotoEmp) {
@@ -3064,21 +3075,20 @@ async function abrirModalRegistroPersonal() {
 
 function cerrarModalEmpleado() {
   const modal = document.getElementById('modal-reg-empleado');
-  if (modal) {
-    modal.classList.add('hidden');
-    modal.style.display = 'none';
-  }
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.style.display = 'none';
 }
 
 async function abrirModalRegistroVisitante() {
   await actualizarSelectsApartamentosVisitas();
-  document.getElementById('vis-doc').value = '';
-  document.getElementById('vis-apellido1').value = '';
-  document.getElementById('vis-apellido2').value = '';
-  document.getElementById('vis-nombre1').value = '';
-  document.getElementById('vis-nombre2').value = '';
-  document.getElementById('vis-autorizacion').value = 'Autorizado';
-  document.getElementById('vis-foto-input').value = '';
+  setElementValue('vis-doc', '');
+  setElementValue('vis-apellido1', '');
+  setElementValue('vis-apellido2', '');
+  setElementValue('vis-nombre1', '');
+  setElementValue('vis-nombre2', '');
+  setElementValue('vis-autorizacion', 'Autorizado');
+  setElementValue('vis-foto-input', '');
 
   const btnFotoVis = document.getElementById('btn-foto-vis');
   if (btnFotoVis) {
@@ -3095,10 +3105,9 @@ async function abrirModalRegistroVisitante() {
 
 function cerrarModalVisitante() {
   const modal = document.getElementById('modal-reg-visitante');
-  if (modal) {
-    modal.classList.add('hidden');
-    modal.style.display = 'none';
-  }
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.style.display = 'none';
 }
 
 function procesarEscaneoCedulaPersonal(rawText, prefijo) {
@@ -3360,7 +3369,7 @@ async function marcarSalidaVisita(id) {
 
   try {
     const res = await authFetch(`${API_URL}/visitas/${id}/salida`, {
-      method: 'PUT',
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ hora_salida: new Date().toISOString() })
     });
@@ -3384,7 +3393,7 @@ async function resolverAutorizacionVisita(id, decision) {
 
   try {
     const res = await authFetch(`${API_URL}/visitas/${id}/autorizacion`, {
-      method: 'PUT',
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ autorizacion: decision })
     });
@@ -3440,7 +3449,7 @@ async function cargarAuditoriaLogs() {
   tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 15px; color: #666;">Cargando bitácora de auditoría...</td></tr>`;
 
   try {
-    const res = await authFetch(`${API_URL}/auditoria/logs?limit=100`);
+    const res = await authFetch(`${API_URL}/auditoria?limit=100`);
     if (res.status === 403) {
       tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 15px; color: #666;">Solo los administradores pueden consultar la bitácora.</td></tr>`;
       return;

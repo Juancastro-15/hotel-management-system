@@ -488,6 +488,91 @@
     </main>
   </div>
 
+  <!-- Modal Crear / Editar Propiedad -->
+  <div id="room-modal" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1050;">
+    <div class="modal-content" style="background: white; padding: 24px; border-radius: 10px; width: 460px; max-width: 95vw; max-height: 90vh; overflow-y: auto; box-sizing: border-box;">
+      <h3 id="modal-title" style="margin-top: 0; margin-bottom: 16px; color: #1a252f;">Registrar Propiedad</h3>
+      <form id="room-form" onsubmit="saveRoom(event)">
+        <input type="hidden" id="room-id-edit">
+
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 13px; font-weight: bold;">Número / Apartamento:</label><br>
+          <input type="text" id="room-number" required placeholder="Ej: 401 o Apto 401" style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 13px; font-weight: bold;">Tipo:</label><br>
+          <input type="text" id="room-type" value="Apartamento" required style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 13px; font-weight: bold;">Precio por Noche:</label><br>
+          <input type="number" id="room-price" min="0" step="100" required style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+          <div>
+            <label style="font-size: 13px; font-weight: bold;">Nombres Propietario:</label><br>
+            <input type="text" id="owner-name" style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+          </div>
+          <div>
+            <label style="font-size: 13px; font-weight: bold;">Apellidos Propietario:</label><br>
+            <input type="text" id="owner-lastname" style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
+          <div>
+            <label style="font-size: 13px; font-weight: bold;">Correo Propietario:</label><br>
+            <input type="email" id="owner-email" style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+          </div>
+          <div>
+            <label style="font-size: 13px; font-weight: bold;">Celular Propietario:</label><br>
+            <input type="text" id="owner-phone" style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button type="button" onclick="closeRoomModal()" style="background: #6c757d; color: white; padding: 9px 16px; border: none; border-radius: 5px; cursor: pointer;">Cancelar</button>
+          <button type="submit" style="background: #007bff; color: white; padding: 9px 18px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Crear Usuario Admin -->
+  <div id="create-user-modal" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1050;">
+    <div class="modal-content" style="background: white; padding: 24px; border-radius: 10px; width: 420px; max-width: 95vw; max-height: 90vh; overflow-y: auto; box-sizing: border-box;">
+      <h3 style="margin-top: 0; margin-bottom: 16px; color: #1a252f;">Crear Nuevo Usuario</h3>
+      <form id="create-user-form" onsubmit="guardarNuevoUsuarioAdmin(event)">
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 13px; font-weight: bold;">Nombre Completo:</label><br>
+          <input type="text" id="create-user-nombre" required style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+        </div>
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 13px; font-weight: bold;">Correo Electrónico:</label><br>
+          <input type="email" id="create-user-email" required style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+        </div>
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 13px; font-weight: bold;">Contraseña:</label><br>
+          <input type="password" id="create-user-password" required style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+        </div>
+        <div style="margin-bottom: 16px;">
+          <label style="font-size: 13px; font-weight: bold;">Rol:</label><br>
+          <select id="create-user-rol" style="width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;">
+            <option value="propietario">🏠 Propietario</option>
+            <option value="recepcionista">🛎️ Recepcionista / Operador</option>
+            <option value="admin">👑 Administrador</option>
+          </select>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button type="button" onclick="closeCreateUserModal()" style="background: #6c757d; color: white; padding: 9px 16px; border: none; border-radius: 5px; cursor: pointer;">Cancelar</button>
+          <button type="submit" style="background: #28a745; color: white; padding: 9px 18px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;">Crear</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal Modales Admin & Propietarios -->
   <div id="user-modal" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1000;">
     <div class="modal-content" style="background: white; padding: 24px; border-radius: 10px; width: 480px; max-width: 95vw; max-height: 90vh; overflow-y: auto; box-sizing: border-box;">
@@ -892,17 +977,16 @@
             <label style="font-size: 13px; font-weight: bold;">Rol u Ocupación:</label><br>
             <select id="emp-rol" required style="width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #ccc; border-radius: 4px; background: white;">
               <option value="Contratista privado">Contratista privado</option>
-              <option value="Servicios generales">Servicios generales</option>
-              <option value="Mantenimiento">Mantenimiento</option>
-              <option value="Administración">Administración</option>
-              <option value="Técnico de Internet / Servicios">Técnico de Internet / Servicios</option>
+              <option value="Empleado de mantenimiento">Empleado de mantenimiento</option>
+              <option value="Aseo / Limpieza">Aseo / Limpieza</option>
+              <option value="Técnico / Reparaciones">Técnico / Reparaciones</option>
             </select>
           </div>
         </div>
 
-        <div style="display: flex; justify-content: flex-end; gap: 10px;">
-          <button type="button" onclick="cerrarModalEmpleado()" style="background: #6c757d; color: white; padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer;">Cancelar</button>
-          <button type="submit" style="background: #28a745; color: white; padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">Registrar Entrada</button>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+          <button type="button" onclick="cerrarModalEmpleado()" style="background: #6c757d; color: white; padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer;">Cancelar</button>
+          <button type="submit" style="background: #28a745; color: white; padding: 8px 18px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">Registrar Entrada</button>
         </div>
       </form>
     </div>
@@ -911,10 +995,10 @@
   <!-- MODAL REGISTRO VISITANTES -->
   <div id="modal-reg-visitante" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 2000;">
     <div class="modal-content" style="background: white; padding: 25px; border-radius: 10px; width: 750px; max-width: 95vw; max-height: 90vh; overflow-y: auto;">
-      <h3 style="margin-top: 0; color: #007bff;">🚪 Registrar Visitante Temporal</h3>
+      <h3 style="margin-top: 0; color: #007bff;">🚪 Registrar Visitante</h3>
       <form onsubmit="guardarRegistroVisitante(event)">
         <div style="margin-bottom: 15px;">
-          <label style="font-size: 13px; font-weight: bold;">Apartamento a Visitar:</label><br>
+          <label style="font-size: 13px; font-weight: bold;">Apartamento de Destino:</label><br>
           <select id="vis-apto" required style="width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #ccc; border-radius: 4px; background: white;">
             <option value="">Seleccione apartamento...</option>
           </select>
@@ -960,46 +1044,47 @@
           </div>
         </fieldset>
 
-        <div style="margin-bottom: 18px;">
-          <label style="font-size: 13px; font-weight: bold;">Autorización Previa del Propietario:</label><br>
-          <select id="vis-autorizacion" required style="width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #ccc; border-radius: 4px; background: white; font-weight: bold;">
-            <option value="Autorizado">🟢 Autorizado</option>
-            <option value="Pendiente">🟡 Pendiente (Confirmar con propietario)</option>
-            <option value="Rechazado">🔴 Rechazado</option>
+        <div style="margin-bottom: 15px;">
+          <label style="font-size: 13px; font-weight: bold;">Estado de Autorización del Propietario:</label><br>
+          <select id="vis-autorizacion" required style="width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #ccc; border-radius: 4px; background: white;">
+            <option value="Autorizado">Autorizado</option>
+            <option value="Pendiente">Pendiente</option>
+            <option value="Rechazado">Rechazado</option>
           </select>
         </div>
 
-        <div style="display: flex; justify-content: flex-end; gap: 10px;">
-          <button type="button" onclick="cerrarModalVisitante()" style="background: #6c757d; color: white; padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer;">Cancelar</button>
-          <button type="submit" style="background: #007bff; color: white; padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">Registrar Entrada</button>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+          <button type="button" onclick="cerrarModalVisitante()" style="background: #6c757d; color: white; padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer;">Cancelar</button>
+          <button type="submit" style="background: #007bff; color: white; padding: 8px 18px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">Registrar Visitante</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Modal Visor PDF -->
-  <div id="pdf-modal" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 2000;">
-    <div class="modal-content" style="background: white; padding: 20px; border-radius: 10px; width: 900px; max-width: 95vw; height: 85vh; display: flex; flex-direction: column; box-shadow: 0 5px 20px rgba(0,0,0,0.3);">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 1px solid #ddd; padding-bottom: 10px;">
-        <h3 style="margin: 0; color: #1a252f;">📄 Vista Previa - Comprobante de Estancia Oficial</h3>
-        <button onclick="closePdfModal()" style="background: #dc3545; color: white; border: none; padding: 5px 12px; border-radius: 4px; cursor: pointer; font-weight: bold;">✕ Cerrar</button>
+  <!-- MODAL VISUALIZADOR PDF -->
+  <div id="pdf-modal" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 3000;">
+    <div class="modal-content" style="background: white; padding: 20px; border-radius: 8px; width: 90%; max-width: 900px; height: 85vh; display: flex; flex-direction: column;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 1px solid #eee; padding-bottom: 10px;">
+        <h3 style="margin: 0; color: #333;">📄 Comprobante Oficial de Reserva</h3>
+        <button type="button" onclick="closePdfModal()" style="background: #dc3545; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-weight: bold;">✕ Cerrar</button>
       </div>
-      <iframe id="pdf-viewer-frame" style="flex: 1; width: 100%; border: 1px solid #ccc; border-radius: 4px;" frameborder="0"></iframe>
+      <div style="flex: 1; border: 1px solid #ddd; border-radius: 4px; overflow: hidden;">
+        <iframe id="pdf-viewer-frame" style="width: 100%; height: 100%; border: none;"></iframe>
+      </div>
       <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 15px;">
-        <button onclick="closePdfModal()" style="background: #6c757d; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer;">Cerrar</button>
-        <a id="pdf-download-btn" href="#" download style="background: #28a745; color: white; text-decoration: none; padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; display: inline-block;">💾 Descargar Archivo PDF</a>
+        <a id="pdf-download-btn" href="#" download="Comprobante_Reserva.pdf" style="background: #28a745; color: white; padding: 8px 16px; border-radius: 4px; text-decoration: none; font-weight: bold; font-size: 13px;">⬇️ Descargar PDF</a>
+        <button type="button" onclick="closePdfModal()" style="background: #6c757d; color: white; padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; font-size: 13px;">Cerrar</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal Global para Ver Fotografía en Grande -->
-  <div id="modal-ver-foto" class="modal hidden" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); display:none; justify-content:center; align-items:center; z-index:10000;">
-    <div style="background:#fff; padding:20px; border-radius:8px; text-align:center; max-width:450px; width:100%; box-shadow: 0 4px 15px rgba(0,0,0,0.3);">
-      <h3 style="margin-bottom: 15px; color: #333;">Fotografía Registrada</h3>
-      <div style="display: flex; justify-content: center; align-items: center; margin-bottom: 15px;">
-        <img id="img-foto-zoom" src="" alt="Foto de registro" style="max-width: 100%; max-height: 350px; border-radius: 6px; border: 2px solid #007bff; object-fit: contain;" />
+  <!-- MODAL AMPLIAR FOTOGRAFÍA -->
+  <div id="modal-ver-foto" class="modal hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: none; justify-content: center; align-items: center; z-index: 9999;">
+    <div style="background: #fff; padding: 15px; border-radius: 10px; max-width: 600px; width: 90%; text-align: center; box-shadow: 0 5px 25px rgba(0,0,0,0.5);">
+      <img id="img-foto-zoom" src="" alt="Fotografía" style="max-width: 100%; max-height: 75vh; border-radius: 6px; object-fit: contain; display: block; margin: 0 auto;">
+      <div style="margin-top: 15px;">
+        <button type="button" onclick="cerrarModalVerFoto()" style="background: #dc3545; color: white; border: none; padding: 8px 20px; border-radius: 5px; cursor: pointer; font-weight: bold;">✕ Cerrar</button>
       </div>
-      <button type="button" onclick="cerrarModalVerFoto()" style="background:#dc3545; color:#fff; border:none; padding:8px 20px; border-radius:4px; font-weight:bold; cursor:pointer;">❌ Cerrar</button>
     </div>
   </div>
 

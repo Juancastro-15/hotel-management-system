@@ -1,234 +1,261 @@
-* {
-  box-sizing: border-box;
+body {
+  font-family: Arial, sans-serif;
   margin: 0;
   padding: 0;
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background-color: #f4f6f9;
+  color: #1e293b;
 }
 
-body {
-  background-color: #f4f6f9;
-  color: #333;
+.screen {
+  width: 100vw;
+  min-height: 100vh;
 }
 
 .hidden {
   display: none !important;
 }
 
-/* Login Screen */
+/* Login */
 #login-screen {
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 100vh;
-  background: #2c3e50;
-  padding: 1rem;
+  background: linear-gradient(135deg, #1e3c72, #2a5298);
 }
 
 .login-card {
   background: white;
-  padding: 2rem;
+  padding: 30px;
   border-radius: 8px;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
-  width: 320px;
-  max-width: 100%;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  width: 340px;
+  text-align: center;
+}
+
+.login-card h1 {
+  margin-bottom: 5px;
+  color: #1e3c72;
 }
 
 .login-card input {
-  width: 100%;
+  width: 90%;
   padding: 10px;
-  margin: 8px 0;
+  margin: 10px 0;
   border: 1px solid #ccc;
   border-radius: 4px;
 }
 
 .login-card button {
-  width: 100%;
+  width: 96%;
   padding: 10px;
-  background: #3498db;
+  background-color: #2a5298;
   color: white;
   border: none;
   border-radius: 4px;
   cursor: pointer;
-  transition: background-color 0.2s ease;
+  font-size: 16px;
 }
 
 .login-card button:hover {
-  background: #2980b9;
+  background-color: #1e3c72;
 }
 
-/* Dashboard Layout */
+.error-msg {
+  color: red;
+  font-size: 13px;
+  margin-top: 10px;
+}
+
+/* Dashboard */
 #dashboard-screen {
   display: flex;
-  min-height: 100vh;
 }
 
 .sidebar {
   width: 240px;
-  flex-shrink: 0;
-  background: #2c3e50;
+  min-width: 240px;
+  background-color: #1f2937;
   color: white;
-  padding: 1.5rem;
+  min-height: 100vh;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.sidebar h2 {
+  font-size: 18px;
+  margin-bottom: 30px;
+  border-bottom: 1px solid #374151;
+  padding-bottom: 10px;
 }
 
 .sidebar nav button {
   display: block;
   width: 100%;
-  padding: 12px;
-  margin-top: 10px;
-  background: transparent;
-  color: white;
-  border: none;
   text-align: left;
+  padding: 12px;
+  margin-bottom: 8px;
+  background: none;
+  border: none;
+  color: #d1d5db;
   cursor: pointer;
   border-radius: 4px;
-  transition: background-color 0.2s ease;
+  font-size: 14px;
 }
 
 .sidebar nav button:hover {
-  background: #34495e;
+  background-color: #374151;
+  color: white;
 }
 
-.sidebar nav button.btn-logout {
-  background: rgba(220, 53, 69, 0.18);
-  color: #ffccd2;
-}
-
-.sidebar nav button.btn-logout:hover {
-  background: #dc3545;
-  color: #ffffff;
+.btn-logout {
+  background-color: #dc2626 !important;
+  color: white !important;
+  margin-top: 40px !important;
+  text-align: center !important;
 }
 
 .content {
   flex: 1;
-  min-width: 0;
-  padding: 2rem;
-  overflow-x: auto;
+  padding: 30px;
+  box-sizing: border-box;
 }
 
-/* Tablas */
+.module-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.module-header button {
+  padding: 10px 15px;
+  background-color: #10b981;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* Tabla */
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  margin-top: 1rem;
   background: white;
-  border-radius: 8px;
+  border-radius: 6px;
   overflow: hidden;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
 }
 
 .data-table th,
 .data-table td {
   padding: 12px 15px;
   text-align: left;
-  border-bottom: 1px solid #eee;
-  vertical-align: middle;
+  border-bottom: 1px solid #e5e7eb;
 }
 
 .data-table th {
-  background-color: #f8f9fa;
-  font-weight: 600;
+  background-color: #f9fafb;
+  font-weight: bold;
+  color: #374151;
 }
 
-.data-table tbody tr:hover {
-  background-color: #fafbfd;
+.status {
+  padding: 4px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: bold;
 }
 
-.error-msg {
-  color: #e74c3c;
-  font-size: 0.85rem;
-  margin-top: 5px;
+.cupo-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.cupo-ok {
+  background-color: #dcfce7;
+  color: #166534;
+}
+
+.cupo-alerta {
+  background-color: #fee2e2;
+  color: #991b1b;
+}
+
+.status-disponible {
+  background-color: #d1fae5;
+  color: #065f46;
+}
+
+.status-ocupada {
+  background-color: #fee2e2;
+  color: #991b1b;
 }
 
 .btn-checkin {
-  background-color: #28a745;
+  background-color: #3b82f6;
   color: white;
   border: none;
-  padding: 5px 10px;
-  border-radius: 3px;
+  padding: 6px 10px;
+  border-radius: 4px;
   cursor: pointer;
-  margin-right: 4px;
-}
-
-.btn-checkin:hover {
-  background-color: #218838;
+  margin-right: 5px;
 }
 
 .btn-checkout {
-  background-color: #17a2b8;
+  background-color: #f59e0b;
   color: white;
   border: none;
-  padding: 5px 10px;
-  border-radius: 3px;
+  padding: 6px 10px;
+  border-radius: 4px;
   cursor: pointer;
-  margin-right: 4px;
 }
 
-.btn-checkout:hover {
-  background-color: #138496;
-}
-
-/* ==========================================================
-   ESTILOS NUEVOS: Modales, Cámaras y Vistas Previas de Fotos
-   ========================================================== */
+/* Modal */
 .modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: rgba(0, 0, 0, 0.5);
   display: flex;
-  animation: fadeIn 0.2s ease-in-out;
+  justify-content: center;
+  align-items: center;
 }
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* Contenedor de video para la captura de fotos webcams */
-#cam-preview,
-video {
-  border-radius: 6px;
-  background-color: #000;
-  object-fit: cover;
-}
-
-/* Estilo para las miniaturas de fotos capturadas en tablas */
-.foto-miniatura {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 2px solid #28a745;
-  display: inline-block;
-  vertical-align: middle;
-}
-
-/* Ajustes de campos en fieldsets masivos */
-.modal-content fieldset {
-  border: 1px solid #e0e0e0;
-  border-radius: 8px;
-  background-color: #fafafa;
-}
-
-@media (max-width: 768px) {
-  #dashboard-screen {
-    flex-direction: column;
-  }
-
-  .sidebar {
-    width: 100%;
-    padding: 1rem;
-  }
-
-  .content {
-    padding: 1rem;
-  }
-}
-
 
 .modal-content {
-  box-sizing: border-box;
-  max-width: 95vw;
-  max-height: 92vh;
-  overflow-y: auto;
+  background: white;
+  padding: 25px;
+  border-radius: 8px;
+  width: 350px;
+}
+
+.modal-content input {
+  width: 93%;
+  padding: 8px;
+  margin: 8px 0 15px 0;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.modal-actions button {
+  padding: 8px 12px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.modal-actions button[type="submit"] {
+  background-color: #10b981;
+  color: white;
 }
