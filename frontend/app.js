@@ -2808,7 +2808,102 @@ const filtrarVisitasPersonal = debounce(() => {
 
 // --- REPORTES GERENCIALES & AUDITORÍA ---
 
+// --- REPORTES GERENCIALES & AUDITORÍA ---
+
+function asegurarBotonPdfReportes() {
+  const seccionReportes = document.getElementById('sec-reportes');
+  if (!seccionReportes || document.getElementById('btn-descargar-reporte-pdf')) return;
+
+  const btnActualizar = Array.from(seccionReportes.querySelectorAll('button')).find(btn =>
+    (btn.textContent || '').toLowerCase().includes('actualizar reporte')
+  );
+
+  if (!btnActualizar || !btnActualizar.parentElement) return;
+
+  const btnPdf = document.createElement('button');
+  btnPdf.id = 'btn-descargar-reporte-pdf';
+  btnPdf.type = 'button';
+  btnPdf.innerHTML = '📄 Descargar PDF';
+  btnPdf.style.cssText = 'background:#1e293b; color:#ffffff; border:none; padding:10px 16px; border-radius:6px; cursor:pointer; font-weight:bold; font-size:13px; margin-left:8px; box-shadow:0 1px 2px rgba(0,0,0,0.12);';
+  btnPdf.onclick = descargarReporteGerencialPDF;
+
+  btnActualizar.parentElement.insertBefore(btnPdf, btnActualizar.nextSibling);
+}
+
+async function descargarReporteGerencialPDF() {
+  const btn = document.getElementById('btn-descargar-reporte-pdf');
+  const textoOriginal = btn ? btn.innerHTML : '📄 Descargar PDF';
+
+  if (btn) {
+    btn.disabled = true;
+    btn.style.opacity = '0.65';
+    btn.innerHTML = '⏳ Generando PDF...';
+  }
+
+  try {
+    const response = await authFetch(`${API_URL}/pdf/reporte-gerencial?_=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store'
+    });
+
+    if (!response.ok) {
+      let msg = 'No se pudo generar el reporte PDF.';
+      try {
+        const errData = await response.json();
+        if (errData.error || errData.mensaje) msg = errData.error || errData.mensaje;
+      } catch {}
+      alert(msg);
+      return;
+    }
+
+    if (currentPdfObjectUrl) {
+      window.URL.revokeObjectURL(currentPdfObjectUrl);
+    }
+
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    currentPdfObjectUrl = url;
+
+    const edificio = (localStorage.getItem('edificio_nombre') || 'Edificio').replace(/\s+/g, '_');
+    const fecha = new Date().toISOString().split('T')[0];
+    const nombreArchivo = `Reporte_Gerencial_${edificio}_${fecha}.pdf`;
+
+    const iframe = document.getElementById('pdf-viewer-frame');
+    const modal = document.getElementById('pdf-modal');
+    const downloadBtn = document.getElementById('pdf-download-btn');
+
+    if (modal && iframe) {
+      iframe.src = url;
+      if (downloadBtn) {
+        downloadBtn.href = url;
+        downloadBtn.download = nombreArchivo;
+      }
+      modal.classList.remove('hidden');
+      modal.style.display = 'flex';
+    } else {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = nombreArchivo;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+  } catch (err) {
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al descargar reporte gerencial PDF:', err);
+      alert('Error de conexión al generar el reporte PDF.');
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.style.opacity = '1';
+      btn.innerHTML = textoOriginal;
+    }
+  }
+}
+
 async function cargarReportesDashboard() {
+  asegurarBotonPdfReportes();
   try {
     const res = await authFetch(`${API_URL}/reportes`);
 
