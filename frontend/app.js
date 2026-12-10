@@ -342,38 +342,12 @@ function asegurarAccesoPropietarioPortal() {
   const portal = document.getElementById('sec-home-portal');
   if (!portal) return;
 
-  let cardProp = document.getElementById('portal-card-propietario-rooms');
-  if (!isPropietario) {
-    if (cardProp) cardProp.style.display = 'none';
-    return;
-  }
+  const cardProp = document.getElementById('portal-card-propietario-rooms');
+  if (!cardProp) return;
 
-  if (!cardProp) {
-    const btnCerrar = Array.from(portal.querySelectorAll('button, div, a')).find(el =>
-      (el.textContent || '').toLowerCase().includes('cerrar sesión')
-    );
-
-    cardProp = document.createElement('button');
-    cardProp.id = 'portal-card-propietario-rooms';
-    cardProp.type = 'button';
-    cardProp.style.cssText =
-      'background:#ffffff; border:2px solid #2563eb; border-radius:12px; padding:24px 20px; cursor:pointer; text-align:center; min-width:220px; box-shadow:0 4px 12px rgba(0,0,0,0.06); transition:transform 0.15s ease;';
-    cardProp.innerHTML = `
-      <div style="font-size:32px; margin-bottom:8px;">🏠</div>
-      <div style="font-size:16px; font-weight:bold; color:#1e293b; margin-bottom:4px;">Mis Propiedades / Check-In Previo</div>
-      <div style="font-size:12px; color:#64748b;">Informar o cancelar reserva previa de tu apartamento</div>
-    `;
-    cardProp.onclick = () => showSection('habitaciones', true);
-
-    if (btnCerrar && btnCerrar.parentElement) {
-      btnCerrar.parentElement.insertBefore(cardProp, btnCerrar);
-    } else {
-      portal.appendChild(cardProp);
-    }
-  } else {
-    cardProp.style.display = '';
-  }
+  cardProp.style.display = isPropietario ? '' : 'none';
 }
+
 
 function showHomePortal() {
   const sidebar = document.getElementById('main-sidebar');
@@ -682,6 +656,19 @@ function openUserModal(id, nombre, email, rol) {
   document.getElementById('edit-user-rol').value = rol.includes('admin') ? 'admin' : (rol.includes('recep') ? 'recepcionista' : 'propietario');
   document.getElementById('edit-user-password').value = '';
 
+  cargarApartamentosEnModalUsuario(id, email);
+
+  const rolSel = document.getElementById('edit-user-rol');
+  if (rolSel && !rolSel.dataset.listenerAsignar) {
+    rolSel.dataset.listenerAsignar = '1';
+    rolSel.addEventListener('change', () => {
+      const box = document.getElementById('asignar-aptos-propietario-box');
+      if (box) {
+        box.style.display = rolSel.value.toLowerCase().includes('propietario') ? 'block' : 'none';
+      }
+    });
+  }
+
   const modal = document.getElementById('user-modal');
   modal.classList.remove('hidden');
   modal.style.display = 'flex';
@@ -723,6 +710,8 @@ async function guardarEdicionUsuario(event) {
         });
       }
 
+      await guardarAsignacionApartamentosUsuario(uId, email, nombre);
+
       alert('¡Usuario y credenciales actualizados con éxito!');
       closeUserModal();
       loadUsers();
@@ -759,6 +748,195 @@ async function actualizarMiPerfil(event) {
   localStorage.setItem('user_name', nuevoNombre);
   applyRolePermissions();
   alert('¡Perfil actualizado con éxito!');
+}
+
+// --- ASIGNACIÓN DE APARTAMENTOS PREVIOS A CUENTAS DE PROPIETARIO ---
+
+let habitacionesEdificioCache = [];
+
+async function obtenerHabitacionesDelEdificioParaAsignar() {
+  const edificioId = localStorage.getItem('edificio_id');
+  const queryParams = new URLSearchParams({ limit: '500' });
+  if (edificioId) queryParams.set('edificio_id', edificioId);
+
+  const res = await authFetch(`${API_URL}/habitaciones?${queryParams.toString()}&_=${Date.now()}`, {
+    cache: 'no-store'
+  });
+  if (!res.ok) return [];
+
+  const data = await res.json();
+  let rooms = Array.isArray(data) ? data : (data.habitaciones || data.data || []);
+  if (edificioId) {
+    rooms = rooms.filter(r => String(r.edificio_id ?? '') === String(edificioId));
+  }
+  return rooms;
+}
+
+function asegurarSeccionAsignarApartamentosEnModal() {
+  const modal = document.getElementById('user-modal');
+  if (!modal || document.getElementById('asignar-aptos-propietario-box')) return;
+
+  const rolSelect = document.getElementById('edit-user-rol');
+  const anchor = rolSelect ? rolSelect.closest('form') || rolSelect.parentElement : modal.querySelector('form') || modal;
+
+  const box = document.createElement('div');
+  box.id = 'asignar-aptos-propietario-box';
+  box.style.cssText =
+    'margin-top:14px; padding:12px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; max-height:220px; overflow-y:auto;';
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+      <strong style="font-size:13px; color:#1e293b;">🏠 Apartamentos Asignados (Propietario)</strong>
+      <input
+        type="text"
+        id="filtro-aptos-asignar"
+        placeholder="Filtrar apto..."
+        oninput="filtrarListaApartamentosAsignar()"
+        style="padding:4px 8px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px; width:130px;"
+      />
+    </div>
+    <div id="lista-aptos-checkboxes" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; font-size:12px;">
+      <span style="color:#64748b;">Cargando apartamentos...</span>
+    </div>
+  `;
+
+  const submitBtn = anchor.querySelector('button[type="submit"], input[type="submit"]');
+  if (submitBtn && submitBtn.parentElement) {
+    submitBtn.parentElement.insertBefore(box, submitBtn);
+  } else {
+    anchor.appendChild(box);
+  }
+}
+
+function filtrarListaApartamentosAsignar() {
+  const filtro = (document.getElementById('filtro-aptos-asignar')?.value || '').trim().toLowerCase();
+  const contenedor = document.getElementById('lista-aptos-checkboxes');
+  if (!contenedor) return;
+
+  contenedor.querySelectorAll('label[data-apto-label]').forEach(lbl => {
+    const texto = lbl.getAttribute('data-apto-label') || '';
+    lbl.style.display = !filtro || texto.includes(filtro) ? 'flex' : 'none';
+  });
+}
+
+async function cargarApartamentosEnModalUsuario(userId, userEmail) {
+  asegurarSeccionAsignarApartamentosEnModal();
+  const box = document.getElementById('asignar-aptos-propietario-box');
+  const rolSelect = document.getElementById('edit-user-rol');
+  const rolActual = (rolSelect?.value || '').toLowerCase();
+
+  if (box) {
+    box.style.display = rolActual.includes('propietario') ? 'block' : 'none';
+  }
+
+  const contenedor = document.getElementById('lista-aptos-checkboxes');
+  if (!contenedor) return;
+
+  contenedor.innerHTML = '<span style="color:#64748b;">Cargando apartamentos...</span>';
+
+  try {
+    habitacionesEdificioCache = await obtenerHabitacionesDelEdificioParaAsignar();
+
+    if (!habitacionesEdificioCache.length) {
+      contenedor.innerHTML = '<span style="color:#64748b;">No hay apartamentos registrados en este edificio.</span>';
+      return;
+    }
+
+    const emailLower = String(userEmail || '').trim().toLowerCase();
+
+    contenedor.innerHTML = habitacionesEdificioCache
+      .map(room => {
+        const rId = room.id || room._id;
+        const num = room.numero || room.room_number || 'S/N';
+        const etiqueta = /^apto/i.test(String(num).trim()) ? num : `Apto ${num}`;
+
+        const propId = String(room.propietario_id ?? room.user_id ?? room.usuario_id ?? '').trim();
+        const propEmail = String(room.email_propietario ?? '').trim().toLowerCase();
+        const asignadoEste =
+          (userId && propId && propId === String(userId)) ||
+          (emailLower && propEmail && propEmail === emailLower);
+
+        const otroDuenio = !asignadoEste && (propId || propEmail) ? ` · ${propEmail || 'Otro'}` : '';
+
+        return `
+          <label
+            data-apto-label="${escapeHtml(`${etiqueta} ${propEmail}`.toLowerCase())}"
+            style="display:flex; align-items:center; gap:6px; padding:6px 8px; background:${asignadoEste ? '#eff6ff' : '#ffffff'}; border:1px solid ${asignadoEste ? '#2563eb' : '#e2e8f0'}; border-radius:6px; cursor:pointer;"
+          >
+            <input
+              type="checkbox"
+              class="chk-asignar-apto"
+              value="${escapeHtml(rId)}"
+              ${asignadoEste ? 'checked' : ''}
+            />
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(etiqueta + otroDuenio)}">
+              <strong>${escapeHtml(etiqueta)}</strong><small style="color:#64748b;">${escapeHtml(otroDuenio)}</small>
+            </span>
+          </label>
+        `;
+      })
+      .join('');
+  } catch (err) {
+    if (err.message !== 'Sesión expirada') {
+      contenedor.innerHTML = '<span style="color:#dc2626;">Error al cargar apartamentos.</span>';
+    }
+  }
+}
+
+async function guardarAsignacionApartamentosUsuario(uId, email, nombre) {
+  const rolActual = (document.getElementById('edit-user-rol')?.value || '').toLowerCase();
+  if (!rolActual.includes('propietario')) return;
+
+  const checks = Array.from(document.querySelectorAll('.chk-asignar-apto'));
+  if (!checks.length) return;
+
+  const seleccionados = new Set(checks.filter(c => c.checked).map(c => String(c.value)));
+  const partesNombre = String(nombre || '').trim().split(/\s+/);
+  const primerNombre = partesNombre[0] || '';
+  const apellidos = partesNombre.slice(1).join(' ') || '';
+
+  const promesas = habitacionesEdificioCache.map(async room => {
+    const rId = String(room.id || room._id);
+    const propId = String(room.propietario_id ?? room.user_id ?? room.usuario_id ?? '').trim();
+    const propEmail = String(room.email_propietario ?? '').trim().toLowerCase();
+    const estabaAsignado =
+      (uId && propId && propId === String(uId)) ||
+      (email && propEmail && propEmail === String(email).trim().toLowerCase());
+
+    const debeEstarAsignado = seleccionados.has(rId);
+
+    if (debeEstarAsignado) {
+      return authFetch(`${API_URL}/habitaciones/${rId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          propietario_id: uId,
+          user_id: uId,
+          usuario_id: uId,
+          email_propietario: email,
+          ...(primerNombre ? { nombres_propietario: primerNombre } : {}),
+          ...(apellidos ? { apellidos_propietario: apellidos } : {})
+        })
+      });
+    }
+
+    if (!debeEstarAsignado && estabaAsignado) {
+      return authFetch(`${API_URL}/habitaciones/${rId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          propietario_id: null,
+          user_id: null,
+          usuario_id: null,
+          email_propietario: null
+        })
+      });
+    }
+
+    return null;
+  });
+
+  await Promise.all(promesas);
+  loadedSections.delete('habitaciones');
 }
 
 // --- MÓDULO DE HABITACIONES / PROPIEDADES ---
