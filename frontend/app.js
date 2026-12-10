@@ -2794,52 +2794,116 @@ async function cargarReportesDashboard() {
 
 async function cargarAuditoriaLogs() {
   const role = (localStorage.getItem('user_role') || '').toLowerCase();
-  if (role !== 'admin' && role !== 'administrador') return;
+  const isAdmin = role === 'admin' || role === 'administrador';
+  const seccionReportes = document.getElementById('sec-reportes');
 
-  const tbody = document.getElementById('tabla-auditoria') || document.getElementById('lista-auditoria-logs');
+  let tbody = document.getElementById('tabla-auditoria') || document.getElementById('lista-auditoria-logs');
+
+  if (!tbody && seccionReportes) {
+    let panel = document.getElementById('panel-bitacora-auditoria');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'panel-bitacora-auditoria';
+      panel.style.cssText = 'margin-top:24px; background:#fff; padding:18px; border-radius:8px; border:1px solid #e2e8f0; box-shadow:0 1px 3px rgba(0,0,0,0.06);';
+      panel.innerHTML = `
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0; font-size:17px; color:#1a365d;">🛡️ Bitácora de Auditoría</h3>
+            <small style="color:#64748b;">Registro de movimientos y acciones realizadas en el edificio.</small>
+          </div>
+          <button type="button" onclick="cargarAuditoriaLogs()" style="background:#1a365d; color:#fff; border:none; padding:7px 14px; border-radius:5px; cursor:pointer; font-size:12px; font-weight:bold;">🔄 Actualizar Bitácora</button>
+        </div>
+        <div style="overflow-x:auto;">
+          <table style="width:100%; border-collapse:collapse; font-size:12px;">
+            <thead>
+              <tr style="background:#f1f5f9; text-align:left; color:#334155;">
+                <th style="padding:9px; border-bottom:1px solid #cbd5e1;">Fecha / Hora</th>
+                <th style="padding:9px; border-bottom:1px solid #cbd5e1;">Usuario</th>
+                <th style="padding:9px; border-bottom:1px solid #cbd5e1;">Módulo</th>
+                <th style="padding:9px; border-bottom:1px solid #cbd5e1;">Acción</th>
+                <th style="padding:9px; border-bottom:1px solid #cbd5e1;">Detalle</th>
+              </tr>
+            </thead>
+            <tbody id="tabla-auditoria-auto">
+              <tr><td colspan="5" style="padding:14px; text-align:center; color:#64748b;">Cargando bitácora...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+      seccionReportes.appendChild(panel);
+    }
+    tbody = document.getElementById('tabla-auditoria-auto');
+  }
+
   if (!tbody) return;
 
-  const cols = tbody.id === 'tabla-auditoria' ? 5 : 4;
-  tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:12px; text-align:center; color:#666;">Cargando bitácora...</td></tr>`;
+  const cols = tbody.id === 'lista-auditoria-logs' ? 4 : 5;
+
+  if (!isAdmin) {
+    tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:14px; text-align:center; color:#64748b;">La bitácora de auditoría está disponible únicamente para cuentas con rol Administrador.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:14px; text-align:center; color:#64748b;">Cargando bitácora...</td></tr>`;
 
   try {
-    const res = await authFetch(`${API_URL}/auditoria?limit=100`);
-    if (!res.ok) return;
-    const logs = await res.json();
-    const lista = Array.isArray(logs) ? logs : (logs.logs || logs.data || []);
+    const res = await authFetch(`${API_URL}/auditoria?limit=100&_=${Date.now()}`, {
+      cache: 'no-store'
+    });
 
-    if (lista.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:12px; text-align:center; color:#666;">Aún no hay movimientos auditados en este edificio.</td></tr>`;
+    if (!res.ok) {
+      let msg = `No se pudo cargar la bitácora (HTTP ${res.status}).`;
+      try {
+        const errBody = await res.json();
+        if (errBody.mensaje || errBody.error) msg = errBody.mensaje || errBody.error;
+      } catch {}
+      tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:14px; text-align:center; color:#dc2626;">${escaparHtmlVisitas(msg)}</td></tr>`;
+      return;
+    }
+
+    const data = await res.json();
+    const logs = Array.isArray(data) ? data : (data.logs || data.auditoria || data.data || []);
+
+    if (logs.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:14px; text-align:center; color:#64748b;">Aún no hay movimientos registrados en la bitácora de este edificio.</td></tr>`;
       return;
     }
 
     const e = escaparHtmlVisitas;
-    tbody.innerHTML = lista.map(l => {
-      const fecha = l.creado_en ? new Date(l.creado_en).toLocaleString('es-CO') : '—';
-      if (cols === 5) {
-        const rol = l.usuario_rol ? ` (${l.usuario_rol})` : '';
+    tbody.innerHTML = logs.map(l => {
+      const rawFecha = l.creado_en || l.fecha || l.created_at || l.timestamp;
+      const fecha = rawFecha ? new Date(rawFecha).toLocaleString('es-CO') : '—';
+      const usuario = l.usuario_nombre || l.usuario || l.nombre_usuario || 'Sistema';
+      const rolTxt = l.usuario_rol || l.rol || '';
+      const modulo = l.modulo || l.entidad || 'General';
+      const accion = l.accion || l.evento || 'Movimiento';
+      const detalle = l.detalle || l.descripcion || '';
+
+      if (cols === 4) {
         return `
-          <tr>
+          <tr style="border-bottom:1px solid #edf2f7;">
             <td style="padding:8px; white-space:nowrap;">${e(fecha)}</td>
-            <td style="padding:8px;"><strong>${e(l.usuario_nombre || 'Sistema')}</strong>${e(rol)}</td>
-            <td style="padding:8px;">${e(l.modulo || 'General')}</td>
-            <td style="padding:8px;"><span style="background:#ebf8ff; color:#2b6cb0; padding:2px 6px; border-radius:4px; font-weight:bold;">${e(l.accion)}</span></td>
-            <td style="padding:8px;">${e(l.detalle || '')}</td>
+            <td style="padding:8px;"><strong>${e(usuario)}</strong>${rolTxt ? `<br><small style="color:#666;">${e(rolTxt)}</small>` : ''}</td>
+            <td style="padding:8px;"><span style="background:#ebf8ff; color:#2b6cb0; padding:2px 6px; border-radius:4px; font-weight:bold;">${e(accion)}</span></td>
+            <td style="padding:8px;">${e(detalle)}</td>
           </tr>
         `;
       }
+
       return `
         <tr style="border-bottom:1px solid #edf2f7;">
           <td style="padding:8px; white-space:nowrap;">${e(fecha)}</td>
-          <td style="padding:8px;"><strong>${e(l.usuario_nombre || 'Sistema')}</strong><br><small style="color:#666;">${e(l.usuario_rol || '')}</small></td>
-          <td style="padding:8px;"><span style="background:#ebf8ff; color:#2b6cb0; padding:2px 6px; border-radius:4px; font-weight:bold;">${e(l.accion)}</span></td>
-          <td style="padding:8px;">${e(l.detalle || '')}</td>
+          <td style="padding:8px;"><strong>${e(usuario)}</strong>${rolTxt ? ` <small style="color:#64748b;">(${e(rolTxt)})</small>` : ''}</td>
+          <td style="padding:8px;">${e(modulo)}</td>
+          <td style="padding:8px;"><span style="background:#ebf8ff; color:#2b6cb0; padding:2px 6px; border-radius:4px; font-weight:bold;">${e(accion)}</span></td>
+          <td style="padding:8px;">${e(detalle)}</td>
         </tr>
       `;
     }).join('');
   } catch (err) {
     if (err.message !== 'Sesión expirada') {
       console.error('Error al cargar bitácora de auditoría:', err);
+      tbody.innerHTML = `<tr><td colspan="${cols}" style="padding:14px; text-align:center; color:#dc2626;">Error de conexión al consultar la bitácora.</td></tr>`;
     }
   }
 }

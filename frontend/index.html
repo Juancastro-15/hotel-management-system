@@ -418,7 +418,7 @@
             <h2 style="margin: 0; color: #1a252f;">📊 Reportes Gerenciales</h2>
             <p style="color: #6c757d; margin: 5px 0 0 0; font-size: 14px;">Resumen operativo de ocupación, correspondencia y movimiento de visitas en el edificio.</p>
           </div>
-          <button onclick="cargarReportesDashboard()" style="background: #007bff; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-weight: bold;">🔄 Actualizar Reporte</button>
+          <button onclick="cargarReportesDashboard(); cargarAuditoriaLogs();" style="background: #007bff; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-weight: bold;">🔄 Actualizar Reporte</button>
         </header>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 15px;">
@@ -447,7 +447,7 @@
               <h3 style="margin: 0; color: #1a252f; font-size: 17px;">🛡️ Bitácora de Auditoría del Sistema</h3>
               <p style="margin: 4px 0 0 0; color: #6c757d; font-size: 13px;">Trazabilidad de acciones críticas por edificio, usuario, módulo y fecha.</p>
             </div>
-            <button type="button" onclick="cargarAuditoria()" style="background: #1a252f; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-weight: bold;">
+            <button type="button" onclick="cargarAuditoriaLogs()" style="background: #1a252f; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-weight: bold;">
               🔍 Cargar Bitácora
             </button>
           </div>
