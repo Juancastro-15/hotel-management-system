@@ -1239,76 +1239,232 @@ async function cancelarPreReserva(id, numeroApto) {
   }
 }
 
-// --- PARSER DE ESCÁNER PDF417 / CÉDULAS COLOMBIANAS ---
+// --- PARSER UNIVERSAL DE ESCÁNER (COLOMBIA TRADICIONAL, MRZ / CANADÁ / EXTRANJEROS Y TEXTO PLANO) ---
 
-function procesarEscaneoCedula(textoRaw, target) {
-  if (!textoRaw || textoRaw.length < 10) return;
+function normalizarPaisMRZ(codigoPais) {
+  const cod = (codigoPais || '').replace(/[^A-Z]/gi, '').toUpperCase();
+  const mapa = {
+    COL: 'COLOMBIA',
+    CAN: 'CANADÁ',
+    USA: 'ESTADOS UNIDOS',
+    MEX: 'MÉXICO',
+    VEN: 'VENEZUELA',
+    PER: 'PERÚ',
+    ECU: 'ECUADOR',
+    CHL: 'CHILE',
+    ARG: 'ARGENTINA',
+    BRA: 'BRASIL',
+    ESP: 'ESPAÑA',
+    FRA: 'FRANCIA',
+    DEU: 'ALEMANIA',
+    GBR: 'REINO UNIDO'
+  };
+  return mapa[cod] || cod;
+}
 
-  const texto = textoRaw.replace(/[\r\n\t]/g, ' ').trim();
-  let doc = '', ap1 = '', ap2 = '', nom1 = '', nom2 = '', gn = '', fdn = '', rh = '';
+function convertirFechaYYMMDD(raw6, esNacimiento = true) {
+  if (!/^[0-9]{6}$/.test(raw6 || '')) return '';
+  const yy = parseInt(raw6.substring(0, 2), 10);
+  const mm = raw6.substring(2, 4);
+  const dd = raw6.substring(4, 6);
 
-  if (texto.includes('<') || texto.includes('ICCOL')) {
-    const matchesNumeros = texto.match(/\b([0-9]{8,10})\b/g);
-    if (matchesNumeros && matchesNumeros.length > 0) {
-      doc = matchesNumeros[0];
-    } else {
-      const matchDocMRZ = texto.match(/ICCOL([0-9]{8,10})/i) || texto.match(/COL([0-9]{8,10})/i);
-      if (matchDocMRZ) doc = matchDocMRZ[1];
+  let siglo;
+  if (esNacimiento) {
+    siglo = yy > 26 ? '19' : '20';
+  } else {
+    siglo = yy >= 70 ? '19' : '20';
+  }
+  const anioFull = `${siglo}${yy < 10 ? '0' + yy : yy}`;
+  return `${dd}/${mm}/${anioFull}`;
+}
+
+function parsearMRZ(texto) {
+  // Limpia espacios extra preservando separadores '<'
+  const limpio = texto.toUpperCase().replace(/\s+/g, ' ').trim();
+  const res = {
+    tipoDoc: '',
+    doc: '',
+    ap1: '',
+    ap2: '',
+    nom1: '',
+    nom2: '',
+    gn: '',
+    fdn: '',
+    pais: ''
+  };
+
+  // 1) Formato Pasaporte / Documento TD3 (líneas de 44 chars o secuencia P<PAISAPELLIDOS<<NOMBRES)
+  // Ejemplo: P<CANDOE<<JOHN<MICHAEL<<<<<<<<<<<<<<<<<<<< / 12345678<2CAN9005157M3001015<<<<<<<<<<<<<<04
+  const mrzPasaporteNombre = limpio.match(
+    /\b([PVAC])[<]([A-Z]{3})([A-Z<]+)<<([A-Z<]+)/
+  );
+  if (mrzPasaporteNombre) {
+    res.tipoDoc = mrzPasaporteNombre[1] === 'P' ? 'PA' : 'CE';
+    res.pais = normalizarPaisMRZ(mrzPasaporteNombre[2]);
+
+    const apellidosPartes = mrzPasaporteNombre[3].split('<').filter(Boolean);
+    const nombresPartes = mrzPasaporteNombre[4].split('<').filter(Boolean);
+
+    res.ap1 = apellidosPartes[0] || '';
+    res.ap2 = apellidosPartes.slice(1).join(' ') || '';
+    res.nom1 = nombresPartes[0] || '';
+    res.nom2 = nombresPartes.slice(1).join(' ') || '';
+  }
+
+  // Segunda línea TD3: [NRO PASAPORTE 9 chars][check][NACIONALIDAD 3][FDN 6][check][SEXO 1]
+  const mrzPasaporteLinea2 = limpio.match(
+    /\b([A-Z0-9<]{6,9})[0-9<]([A-Z]{3})([0-9]{6})[0-9<]([MF<])/
+  );
+  if (mrzPasaporteLinea2) {
+    res.doc = mrzPasaporteLinea2[1].replace(/<+$/g, '').replace(/</g, '');
+    if (!res.pais) res.pais = normalizarPaisMRZ(mrzPasaporteLinea2[2]);
+    res.fdn = convertirFechaYYMMDD(mrzPasaporteLinea2[3], true);
+    if (mrzPasaporteLinea2[4] === 'M' || mrzPasaporteLinea2[4] === 'F') {
+      res.gn = mrzPasaporteLinea2[4];
+    }
+  }
+
+  // 2) Formato TD1 / Tarjeta ID / Cédula nueva (ej. ICCOL... o IDCAN... o 3 bloques con '<')
+  if (!res.doc || !res.nom1) {
+    const matchDocMRZ =
+      limpio.match(/\b(?:IC|ID|I)([A-Z]{3})([A-Z0-9]{6,12})\b/) ||
+      limpio.match(/\b([0-9]{6,10})\b/);
+    if (matchDocMRZ) {
+      if (matchDocMRZ[2]) {
+        res.doc = matchDocMRZ[2];
+        if (!res.pais) res.pais = normalizarPaisMRZ(matchDocMRZ[1]);
+        if (!res.tipoDoc) res.tipoDoc = matchDocMRZ[1] === 'COL' ? 'CC | NUEVO FORMATO' : 'CE';
+      } else if (!res.doc) {
+        res.doc = matchDocMRZ[1];
+      }
     }
 
-    const matchNombresMRZ = texto.match(/([A-ZÁÉÍÓÚÑ]+)<([A-ZÁÉÍÓÚÑ]+)<<([A-ZÁÉÍÓÚÑ]+)<([A-ZÁÉÍÓÚÑ]+)/i) ||
-                            texto.match(/([A-ZÁÉÍÓÚÑ]+)<([A-ZÁÉÍÓÚÑ]+)<<([A-ZÁÉÍÓÚÑ]+)/i);
+    const matchNombresMRZ =
+      limpio.match(/([A-ZÁÉÍÓÚÑ]+)<([A-ZÁÉÍÓÚÑ]+)<<([A-ZÁÉÍÓÚÑ]+)(?:<([A-ZÁÉÍÓÚÑ]+))?/) ||
+      limpio.match(/([A-ZÁÉÍÓÚÑ]+)<<([A-ZÁÉÍÓÚÑ]+)(?:<([A-ZÁÉÍÓÚÑ]+))?/);
 
     if (matchNombresMRZ) {
-      ap1 = matchNombresMRZ[1] || '';
-      ap2 = matchNombresMRZ[2] || '';
-      nom1 = matchNombresMRZ[3] || '';
-      nom2 = matchNombresMRZ[4] || '';
+      if (matchNombresMRZ.length === 5) {
+        res.ap1 = matchNombresMRZ[1] || '';
+        res.ap2 = matchNombresMRZ[2] || '';
+        res.nom1 = matchNombresMRZ[3] || '';
+        res.nom2 = matchNombresMRZ[4] || '';
+      } else {
+        res.ap1 = matchNombresMRZ[1] || '';
+        res.nom1 = matchNombresMRZ[2] || '';
+        res.nom2 = matchNombresMRZ[3] || '';
+      }
     } else {
-      const partesMRZ = texto.split('<<');
+      const partesMRZ = limpio.split('<<');
       if (partesMRZ.length >= 2) {
         const aps = partesMRZ[0].split('<').filter(Boolean);
         const noms = partesMRZ[1].split('<').filter(Boolean);
-        ap1 = aps[aps.length - 2] || aps[0] || '';
-        ap2 = aps[aps.length - 1] || '';
-        nom1 = noms[0] || '';
-        nom2 = noms[1] || '';
+        if (!res.ap1) res.ap1 = aps[aps.length - 2] || aps[0] || '';
+        if (!res.ap2 && aps.length >= 2) res.ap2 = aps[aps.length - 1] || '';
+        if (!res.nom1) res.nom1 = noms[0] || '';
+        if (!res.nom2) res.nom2 = noms[1] || '';
       }
     }
 
-    const matchFechaMRZ = texto.match(/([0-9]{6})([0-9])([FM])/i);
+    const matchFechaMRZ = limpio.match(/([0-9]{6})[0-9<]([FM])(?:[0-9<]{6})?[0-9<]?([A-Z]{3})?/);
     if (matchFechaMRZ) {
-      const rawYYMMDD = matchFechaMRZ[1];
-      gn = matchFechaMRZ[3].toUpperCase();
-
-      const yy = parseInt(rawYYMMDD.substring(0, 2), 10);
-      const mm = rawYYMMDD.substring(2, 4);
-      const dd = rawYYMMDD.substring(4, 6);
-
-      const anioFull = (yy > 26 ? '19' : '20') + (yy < 10 ? '0' + yy : yy);
-      fdn = `${dd}/${mm}/${anioFull}`;
+      if (!res.fdn) res.fdn = convertirFechaYYMMDD(matchFechaMRZ[1], true);
+      if (!res.gn) res.gn = matchFechaMRZ[2].toUpperCase();
+      if (!res.pais && matchFechaMRZ[3]) res.pais = normalizarPaisMRZ(matchFechaMRZ[3]);
     }
+  }
+
+  return res;
+}
+
+function procesarEscaneoCedula(textoRaw, target) {
+  if (!textoRaw || textoRaw.trim().length < 6) return;
+
+  const texto = textoRaw.replace(/[\r\n\t]+/g, ' ').trim();
+  let tipoDoc = '', doc = '', ap1 = '', ap2 = '', nom1 = '', nom2 = '', gn = '', fdn = '', rh = '', pais = '';
+
+  const pareceMRZ =
+    texto.includes('<') ||
+    /\b(IC|ID|P<)[A-Z]{2,3}/i.test(texto) ||
+    /\bCAN\b/i.test(texto);
+
+  if (pareceMRZ) {
+    const mrz = parsearMRZ(texto);
+    ({ tipoDoc, doc, ap1, ap2, nom1, nom2, gn, fdn, pais } = mrz);
   } else {
-    const regexCC = /([0-9]{8,10})([A-ZÁÉÍÓÚÑ]+)\b\s*([A-ZÁÉÍÓÚÑ]+)\b\s*([A-ZÁÉÍÓÚÑ]+)\b\s*([A-ZÁÉÍÓÚÑ]*)\b\s*([MF])([0-9]{8})([0-9A-Z+-]{2,3})/;
-    const match = texto.match(regexCC);
+    // 1) Intento con formato tradicional estructurado:
+    // Ej: "1047123456 CASTRO RUIZ JUAN ESTEBAN M19980715O+" o "1047123456 CASTRO RUIZ JUAN ESTEBAN M 19980715 O+"
+    const matchTrad = texto.match(
+      /^([A-Z0-9-]{5,15})\s+([A-ZÁÉÍÓÚÑ]+)(?:\s+([A-ZÁÉÍÓÚÑ]+))?\s+([A-ZÁÉÍÓÚÑ]+)(?:\s+([A-ZÁÉÍÓÚÑ]+))?\s+([MF])(?:\s*([0-9]{8}))?(?:\s*([A-Z0-9+-]{1,4}))?$/i
+    );
 
-    if (match) {
-      doc = match[1];
-      ap1 = match[2];
-      ap2 = match[3];
-      nom1 = match[4];
-      nom2 = match[5] || '';
-      gn = match[6];
+    if (matchTrad) {
+      doc = matchTrad[1].toUpperCase();
+      const w2 = (matchTrad[2] || '').toUpperCase();
+      const w3 = (matchTrad[3] || '').toUpperCase();
+      const w4 = (matchTrad[4] || '').toUpperCase();
+      const w5 = (matchTrad[5] || '').toUpperCase();
 
-      const rawFdn = match[7];
-      if (rawFdn && rawFdn.length === 8) {
-        fdn = `${rawFdn.substring(6, 8)}/${rawFdn.substring(4, 6)}/${rawFdn.substring(0, 4)}`;
+      ap1 = w2;
+      if (w5) {
+        ap2 = w3;
+        nom1 = w4;
+        nom2 = w5;
+      } else {
+        nom1 = w3;
+        nom2 = w4;
       }
-      rh = match[8];
+
+      gn = (matchTrad[6] || '').toUpperCase();
+
+      const rawFecha = matchTrad[7] || '';
+      if (rawFecha.length === 8) {
+        const primerosCuatro = parseInt(rawFecha.substring(0, 4), 10);
+        if (primerosCuatro >= 1900 && primerosCuatro <= 2099) {
+          fdn = `${rawFecha.substring(6, 8)}/${rawFecha.substring(4, 6)}/${rawFecha.substring(0, 4)}`;
+        } else {
+          fdn = `${rawFecha.substring(0, 2)}/${rawFecha.substring(2, 4)}/${rawFecha.substring(4, 8)}`;
+        }
+      }
+
+      rh = (matchTrad[8] || '').toUpperCase();
+    } else {
+      // 2) Fallback general para lecturas separadas por espacios o tokens sueltos
+      const docMatch = texto.match(/\b([0-9]{6,10}|[A-Z]{1,2}[0-9]{6,9})\b/i);
+      if (docMatch) doc = docMatch[1].toUpperCase();
+
+      const fecha8Match = texto.match(/\b([0-9]{8})\b/);
+      if (fecha8Match) {
+        const f8 = fecha8Match[1];
+        const y4 = parseInt(f8.substring(0, 4), 10);
+        fdn = (y4 >= 1900 && y4 <= 2099)
+          ? `${f8.substring(6, 8)}/${f8.substring(4, 6)}/${f8.substring(0, 4)}`
+          : `${f8.substring(0, 2)}/${f8.substring(2, 4)}/${f8.substring(4, 8)}`;
+      }
+
+      const gnMatch = texto.match(/\b([MF])\b/i);
+      if (gnMatch) gn = gnMatch[1].toUpperCase();
+
+      const rhMatch = texto.match(/\b(O\+|O-|A\+|A-|B\+|B-|AB\+|AB-)\b/i);
+      if (rhMatch) rh = rhMatch[1].toUpperCase();
+
+      const palabras = texto
+        .replace(/[^A-ZÁÉÍÓÚÑ\s]/gi, ' ')
+        .split(/\s+/)
+        .map(p => p.trim().toUpperCase())
+        .filter(p => p.length >= 2 && !/^(CC|CE|PA|TI|RC|COL|CAN|USA)$/.test(p));
+
+      if (palabras.length >= 2) {
+        ap1 = palabras[0] || '';
+        ap2 = palabras.length >= 4 ? (palabras[1] || '') : '';
+        nom1 = palabras.length >= 4 ? (palabras[2] || '') : (palabras[1] || '');
+        nom2 = palabras.length >= 4 ? (palabras[3] || '') : (palabras[2] || '');
+      }
     }
   }
 
   if (target === 'titular') {
+    if (tipoDoc) setElementValue('checkin-op-tipo-doc', tipoDoc);
     if (doc) setElementValue('checkin-op-documento', doc);
     if (ap1) setElementValue('checkin-op-apellido1', ap1);
     if (ap2) setElementValue('checkin-op-apellido2', ap2);
@@ -1317,9 +1473,11 @@ function procesarEscaneoCedula(textoRaw, target) {
     if (gn) setElementValue('checkin-op-gn', gn);
     if (fdn) setElementValue('checkin-op-fdn', fdn);
     if (rh) setElementValue('checkin-op-rh', rh);
+    if (pais) setElementValue('checkin-op-pais', pais);
   } else if (typeof target === 'string' && target.startsWith('acomp-')) {
     const fila = document.getElementById(target);
     if (fila) {
+      if (tipoDoc && fila.querySelector('.acomp-tipo-doc')) fila.querySelector('.acomp-tipo-doc').value = tipoDoc;
       if (doc) fila.querySelector('.acomp-doc').value = doc;
       if (ap1) fila.querySelector('.acomp-apellido1').value = ap1;
       if (ap2) fila.querySelector('.acomp-apellido2').value = ap2;
@@ -1328,6 +1486,7 @@ function procesarEscaneoCedula(textoRaw, target) {
       if (gn) fila.querySelector('.acomp-gn').value = gn;
       if (fdn) fila.querySelector('.acomp-fdn').value = fdn;
       if (rh) fila.querySelector('.acomp-rh').value = rh;
+      if (pais && fila.querySelector('.acomp-pais')) fila.querySelector('.acomp-pais').value = pais;
     }
   }
 }
