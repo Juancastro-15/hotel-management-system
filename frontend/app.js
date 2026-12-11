@@ -1,5 +1,8 @@
 const API_URL = 'https://hotel-management-system-dun5.onrender.com/api';
 
+// ============================================================================
+// VARIABLES GLOBALES Y REFERENCIAS DE CAPTURA
+// ============================================================================
 let allRooms = [];
 let allUsers = [];
 let allVisitas = [];
@@ -7,11 +10,28 @@ let allReservas = [];
 let manillasDisponiblesCache = [];
 let inventarioBoletasCache = [];
 let inventarioManillasCache = [];
+let manillasDetalleCache = [];
+let asignacionesManillasMap = new Map();
 let pestanaVisitasActiva = 'todos';
 let loadedSections = new Set();
 let isHandlingSessionExpiry = false;
 let keepAliveIntervalId = null;
 let currentPdfObjectUrl = null;
+
+let currentVideoElement = null;
+let currentCanvasElement = null;
+let activePhotoInputTarget = null;
+let activePhotoButtonTarget = null;
+let mediaStream = null;
+let habitacionesEdificioCache = [];
+
+const PALETA_PANEL = {
+  primario: '#0f294a',
+  acento: '#0284c7',
+  exito: '#059669',
+  superficie: '#f8fafc',
+  borde: '#cbd5e1'
+};
 
 function setElementText(id, text) {
   const el = document.getElementById(id);
@@ -38,6 +58,16 @@ function escapeJs(valor) {
     .replace(/\\/g, '\\\\')
     .replace(/'/g, "\\'")
     .replace(/\r?\n/g, ' ');
+}
+
+function liberarObjectUrlSeguro(url) {
+  if (url && typeof url === 'string' && url.startsWith('blob:')) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.warn('No se pudo revocar ObjectURL:', err);
+    }
+  }
 }
 
 function isValidDateRange(fechaInicio, fechaFin) {
@@ -139,7 +169,7 @@ function exportarACSV(nombreArchivo, encabezados, filas) {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  liberarObjectUrlSeguro(url);
 }
 
 function clearSessionStorage() {
@@ -459,7 +489,7 @@ function applyRolePermissions() {
   const badgeText = isAdmin
     ? '👑 Administrador'
     : (isOperador ? '🛎️ Recepcionista / Operador' : '🏠 Propietario');
-  const badgeColor = isAdmin ? '#6f42c1' : (isOperador ? '#17a2b8' : '#28a745');
+  const badgeColor = isAdmin ? PALETA_PANEL.primario : (isOperador ? PALETA_PANEL.acento : PALETA_PANEL.exito);
 
   const badge = document.getElementById('user-role-badge');
   if (badge) {
@@ -593,11 +623,11 @@ function renderUsersTable(users) {
     const uEmail = usr.email || 'Sin correo';
     const uRol = (usr.rol || 'propietario').toLowerCase();
 
-    let rolBadge = '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🏠 Propietario</span>';
+    let rolBadge = `<span style="background:${PALETA_PANEL.exito}; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🏠 Propietario</span>`;
     if (uRol === 'admin' || uRol === 'administrador') {
-      rolBadge = '<span style="background:#6f42c1; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">👑 Administrador</span>';
+      rolBadge = `<span style="background:${PALETA_PANEL.primario}; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">👑 Administrador</span>`;
     } else if (uRol === 'recepcionista' || uRol === 'operador') {
-      rolBadge = '<span style="background:#17a2b8; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🛎️ Recepcionista</span>';
+      rolBadge = `<span style="background:${PALETA_PANEL.acento}; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🛎️ Recepcionista</span>`;
     }
 
     return `
@@ -787,8 +817,6 @@ async function actualizarMiPerfil(event) {
 
 // --- ASIGNACIÓN DE APARTAMENTOS PREVIOS A CUENTAS DE PROPIETARIO ---
 
-let habitacionesEdificioCache = [];
-
 async function obtenerHabitacionesDelEdificioParaAsignar() {
   const edificioId = localStorage.getItem('edificio_id');
   const queryParams = new URLSearchParams({ limit: '500' });
@@ -817,16 +845,16 @@ function asegurarSeccionAsignarApartamentosEnModal() {
   const box = document.createElement('div');
   box.id = 'asignar-aptos-propietario-box';
   box.style.cssText =
-    'margin-top:14px; padding:12px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; max-height:220px; overflow-y:auto;';
+    `margin-top:14px; padding:12px; background:${PALETA_PANEL.superficie}; border:1px solid ${PALETA_PANEL.borde}; border-radius:8px; max-height:220px; overflow-y:auto;`;
   box.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-      <strong style="font-size:13px; color:#1e293b;">🏠 Apartamentos Asignados (Propietario)</strong>
+      <strong style="font-size:13px; color:${PALETA_PANEL.primario};">🏠 Apartamentos Asignados (Propietario)</strong>
       <input
         type="text"
         id="filtro-aptos-asignar"
         placeholder="Filtrar apto..."
         oninput="filtrarListaApartamentosAsignar()"
-        style="padding:4px 8px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px; width:130px;"
+        style="padding:4px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px; width:130px;"
       />
     </div>
     <div id="lista-aptos-checkboxes" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; font-size:12px;">
@@ -898,7 +926,7 @@ async function cargarApartamentosEnModalUsuario(userId, userEmail) {
         return `
           <label
             data-apto-label="${escapeHtml(`${etiqueta} ${propEmail}`.toLowerCase())}"
-            style="display:flex; align-items:center; gap:6px; padding:6px 8px; background:${asignadoEste ? '#eff6ff' : '#ffffff'}; border:1px solid ${asignadoEste ? '#2563eb' : '#e2e8f0'}; border-radius:6px; cursor:pointer;"
+            style="display:flex; align-items:center; gap:6px; padding:6px 8px; background:${asignadoEste ? '#eff6ff' : '#ffffff'}; border:1px solid ${asignadoEste ? PALETA_PANEL.acento : '#e2e8f0'}; border-radius:6px; cursor:pointer;"
           >
             <input
               type="checkbox"
@@ -996,7 +1024,6 @@ function obtenerOcupantesActualesHabitacion(room) {
   if (!room) return 0;
   const estado = String(room.estado || room.status || '').toLowerCase();
 
-  // Si la habitación está disponible, no tiene ocupantes actuales
   if (estado === 'disponible') return 0;
 
   if (typeof room.total_huespedes === 'number') return room.total_huespedes;
@@ -1107,14 +1134,14 @@ function renderRoomsTable(rooms) {
     const contactoP = celularP || emailP || 'N/A';
 
     const huespedInfo = room.proximo_huesped
-      ? `<br><small style="color:#007bff; font-weight:bold;">👤 Titular: ${escapeHtml(room.proximo_huesped)}</small>`
+      ? `<br><small style="color:${PALETA_PANEL.acento}; font-weight:bold;">👤 Titular: ${escapeHtml(room.proximo_huesped)}</small>`
       : '';
 
     let fechasInfo = '';
     if (room.fecha_ingreso || room.fecha_inicio) {
       const fInicio = room.fecha_ingreso || room.fecha_inicio;
       const fFin = room.fecha_salida || room.fecha_fin || 'N/A';
-      fechasInfo = `<br><small style="color:#28a745; font-weight:bold;">📅 ${escapeHtml(fInicio)} ➔ ${escapeHtml(fFin)}</small>`;
+      fechasInfo = `<br><small style="color:${PALETA_PANEL.exito}; font-weight:bold;">📅 ${escapeHtml(fInicio)} ➔ ${escapeHtml(fFin)}</small>`;
     }
 
     const cupoInfoHtml = obtenerBadgeCupoHabitacion(room);
@@ -1125,14 +1152,14 @@ function renderRoomsTable(rooms) {
       if (estadoLower === 'disponible') {
         actionButtons += `<button class="btn-checkin" onclick="realizarCheckIn('${escapeJs(roomId)}')">Check-In Directo</button> `;
       } else if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) {
-        actionButtons += `<button onclick="confirmarIngresoHuesped('${escapeJs(roomId)}')" style="background:#28a745; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; margin-right:4px;">✅ Aprobar Check-In</button> `;
+        actionButtons += `<button onclick="confirmarIngresoHuesped('${escapeJs(roomId)}')" style="background:${PALETA_PANEL.exito}; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; margin-right:4px;">✅ Aprobar Check-In</button> `;
         actionButtons += `<button onclick="cancelarPreReserva('${escapeJs(roomId)}', '${escapeJs(numeroApto)}')" style="background:#dc3545; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; margin-right:4px;">❌ Cancelar</button> `;
       } else if (estadoLower === 'ocupada') {
         actionButtons += `<button class="btn-checkout" onclick="realizarCheckOut('${escapeJs(roomId)}')">Check-Out</button> `;
       }
     } else {
       if (estadoLower === 'disponible') {
-        actionButtons += `<button onclick="openCheckInModal('${escapeJs(roomId)}', '${escapeJs(numeroApto)}')" style="background:#007bff; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #fff; font-weight: bold;">📅 Informar Reserva</button>`;
+        actionButtons += `<button onclick="openCheckInModal('${escapeJs(roomId)}', '${escapeJs(numeroApto)}')" style="background:${PALETA_PANEL.acento}; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #fff; font-weight: bold;">📅 Informar Reserva</button>`;
       } else if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) {
         actionButtons += `<button onclick="cancelarPreReserva('${escapeJs(roomId)}', '${escapeJs(numeroApto)}')" style="background:#dc3545; color:white; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-weight:bold;">❌ Cancelar Reserva</button>`;
       } else if (estadoLower === 'ocupada') {
@@ -1145,8 +1172,8 @@ function renderRoomsTable(rooms) {
       actionButtons += `<button onclick="eliminarHabitacion('${escapeJs(roomId)}', '${escapeJs(numeroApto)}')" style="background:#dc3545; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; color: #fff; font-weight: bold;">Eliminar</button>`;
     }
 
-    let badgeColor = '#28a745';
-    if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) badgeColor = '#17a2b8';
+    let badgeColor = PALETA_PANEL.exito;
+    if (estadoLower.includes('reservado') || estadoLower.includes('por llegar')) badgeColor = PALETA_PANEL.acento;
     if (estadoLower === 'ocupada') badgeColor = '#e0a800';
 
     return `
@@ -1282,7 +1309,6 @@ function convertirFechaYYMMDD(raw6, esNacimiento = true) {
 }
 
 function parsearMRZ(texto) {
-  // Limpia espacios extra preservando separadores '<'
   const limpio = texto.toUpperCase().replace(/\s+/g, ' ').trim();
   const res = {
     tipoDoc: '',
@@ -1296,8 +1322,6 @@ function parsearMRZ(texto) {
     pais: ''
   };
 
-  // 1) Formato Pasaporte / Documento TD3 (líneas de 44 chars o secuencia P<PAISAPELLIDOS<<NOMBRES)
-  // Ejemplo: P<CANDOE<<JOHN<MICHAEL<<<<<<<<<<<<<<<<<<<< / 12345678<2CAN9005157M3001015<<<<<<<<<<<<<<04
   const mrzPasaporteNombre = limpio.match(
     /(?:^|[^A-Z0-9])([PVAC])<([A-Z]{3})([A-ZÁÉÍÓÚÑ<]+?)<<([A-ZÁÉÍÓÚÑ<]+)/
   );
@@ -1314,7 +1338,6 @@ function parsearMRZ(texto) {
     res.nom2 = nombresPartes.slice(1).join(' ') || '';
   }
 
-  // Segunda línea TD3: [NRO PASAPORTE 9 chars][check][NACIONALIDAD 3][FDN 6][check][SEXO 1]
   const mrzPasaporteLinea2 = limpio.match(
     /\b([A-Z0-9<]{6,9})[0-9<]([A-Z]{3})([0-9]{6})[0-9<]([MF<])/
   );
@@ -1327,7 +1350,6 @@ function parsearMRZ(texto) {
     }
   }
 
-  // 2) Formato TD1 / Tarjeta ID / Cédula nueva (ej. ICCOL... o IDCAN... o 3 bloques con '<')
   if (!res.doc || !res.nom1) {
     const matchDocMRZ =
       limpio.match(/\b(?:IC|ID|I)([A-Z]{3})([A-Z0-9]{6,12})\b/) ||
@@ -1407,8 +1429,6 @@ function procesarEscaneoCedula(textoRaw, target) {
     const mrz = parsearMRZ(texto);
     ({ tipoDoc, doc, ap1, ap2, nom1, nom2, gn, fdn, pais } = mrz);
   } else {
-    // 1) Intento con formato tradicional estructurado:
-    // Ej: "1047123456 CASTRO RUIZ JUAN ESTEBAN M19980715O+" o "1047123456 CASTRO RUIZ JUAN ESTEBAN M 19980715 O+"
     const matchTrad = texto.match(
       /^([A-Z0-9-]{5,15})\s+([A-ZÁÉÍÓÚÑ]+)(?:\s+([A-ZÁÉÍÓÚÑ]+))?\s+([A-ZÁÉÍÓÚÑ]+)(?:\s+([A-ZÁÉÍÓÚÑ]+))?\s+([MF])(?:\s*([0-9]{8}))?(?:\s*([A-Z0-9+-]{1,4}))?$/i
     );
@@ -1444,7 +1464,6 @@ function procesarEscaneoCedula(textoRaw, target) {
 
       rh = (matchTrad[8] || '').toUpperCase();
     } else {
-      // 2) Fallback general para lecturas separadas por espacios o tokens sueltos
       const docMatch = texto.match(/\b([0-9]{6,10}|[A-Z]{1,2}[0-9]{6,9})\b/i);
       if (docMatch) doc = docMatch[1].toUpperCase();
 
@@ -1504,8 +1523,7 @@ function procesarEscaneoCedula(textoRaw, target) {
       if (rh) fila.querySelector('.acomp-rh').value = rh;
       if (pais && fila.querySelector('.acomp-pais')) fila.querySelector('.acomp-pais').value = pais;
     }
-
-} else if (target === 'nuevo-acomp') {
+  } else if (target === 'nuevo-acomp') {
     asegurarCamposCompletosNuevoAcompanante();
 
     if (tipoDoc) seleccionarTipoDoc('add-acomp-tipo-doc', tipoDoc);
@@ -1519,19 +1537,9 @@ function procesarEscaneoCedula(textoRaw, target) {
     if (rh) setElementValue('add-acomp-rh', rh);
     if (pais) setElementValue('add-acomp-pais', pais);
 
-    if (fdn && fdn.includes('/')) {
-      const [dd, mm, yyyy] = fdn.split('/').map(Number);
-      if (dd && mm && yyyy) {
-        const hoy = new Date();
-        let edad = hoy.getFullYear() - yyyy;
-        const mesDiff = (hoy.getMonth() + 1) - mm;
-        if (mesDiff < 0 || (mesDiff === 0 && hoy.getDate() < dd)) {
-          edad--;
-        }
-        if (edad >= 0 && edad <= 120) {
-          setElementValue('add-acomp-edad', edad);
-        }
-      }
+    const edadCalc = calcularEdadDesdeDDMMAAAA(fdn);
+    if (edadCalc !== '') {
+      setElementValue('add-acomp-edad', edadCalc);
     }
   }
 }
@@ -1591,7 +1599,7 @@ function evaluarEstadoManillaEnVivo(codigo) {
 
   const est = String(manilla.estado || 'libre').trim().toLowerCase();
   if (est === 'libre' || est === 'disponible') {
-    return { estado: 'libre', texto: 'Libre', color: '#16a34a' };
+    return { estado: 'libre', texto: 'Libre', color: PALETA_PANEL.exito };
   }
 
   return { estado: 'asignada', texto: `Ya asignada (${manilla.estado})`, color: '#d97706' };
@@ -1621,7 +1629,7 @@ function evaluarEstadoBoletaEnVivo(numeroBoleta, habitacionId) {
     return { estado: 'usada', texto: 'Ya asignada / Usada', color: '#dc2626' };
   }
 
-  return { estado: 'libre', texto: 'Libre / Válida', color: '#16a34a' };
+  return { estado: 'libre', texto: 'Libre / Válida', color: PALETA_PANEL.exito };
 }
 
 function actualizarIndicadorCupoAcompanantes() {
@@ -1637,7 +1645,7 @@ function actualizarIndicadorCupoAcompanantes() {
 
   if (textoEl) {
     textoEl.innerHTML = `
-      👥 Huéspedes en registro: <strong style="color:${superaCupo ? '#dc2626' : '#1e293b'};">${totalPersonas}</strong>
+      👥 Huéspedes en registro: <strong style="color:${superaCupo ? '#dc2626' : PALETA_PANEL.primario};">${totalPersonas}</strong>
       (1 titular + ${totalAcomp} acompañante${totalAcomp === 1 ? '' : 's'}) ·
       Capacidad sugerida: <strong>${capacidad}</strong>
       ${superaCupo ? '<span style="background:#fee2e2; color:#b91c1c; padding:2px 8px; border-radius:10px; font-weight:bold; margin-left:6px;">⚠️ Supera capacidad sugerida</span>' : ''}
@@ -1645,7 +1653,7 @@ function actualizarIndicadorCupoAcompanantes() {
   }
 
   if (banner) {
-    banner.style.background = superaCupo ? '#fef2f2' : '#f8fafc';
+    banner.style.background = superaCupo ? '#fef2f2' : PALETA_PANEL.superficie;
     banner.style.borderColor = superaCupo ? '#fca5a5' : '#e2e8f0';
   }
 }
@@ -1780,7 +1788,7 @@ async function agregarFilaAcompanante(nom1 = '', nom2 = '', ap1 = '', ap2 = '', 
   div.style.cssText = 'display: grid; grid-template-columns: 45px 1.1fr 1.4fr 1.2fr 1.2fr 1.2fr 1.2fr 0.6fr 1.1fr 0.7fr 1.1fr 1fr 1fr 1.1fr auto; gap: 5px; align-items: center; background: #fff; padding: 6px; border-radius: 4px; border: 1px solid #e0e0e0; font-size: 11px; margin-bottom: 6px;';
 
   div.innerHTML = `
-    <div style="background: #6f42c1; color: white; text-align: center; font-weight: bold; padding: 6px 0; border-radius: 4px; font-size: 11px;">${totalFilas}</div>
+    <div style="background: ${PALETA_PANEL.primario}; color: white; text-align: center; font-weight: bold; padding: 6px 0; border-radius: 4px; font-size: 11px;">${totalFilas}</div>
     <select class="acomp-tipo-doc" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
       <option value="CC" ${tipoDoc === 'CC' ? 'selected' : ''}>CC</option>
       <option value="CC | NUEVO FORMATO" ${tipoDoc === 'CC | NUEVO FORMATO' ? 'selected' : ''}>CC | NUEVO FORMATO</option>
@@ -1791,7 +1799,7 @@ async function agregarFilaAcompanante(nom1 = '', nom2 = '', ap1 = '', ap2 = '', 
       <option value="DE" ${tipoDoc === 'DE' ? 'selected' : ''}>DE</option>
       <option value="RC" ${tipoDoc === 'RC' ? 'selected' : ''}>RC</option>
     </select>
-    <input type="text" class="acomp-doc" value="${escapeHtml(doc)}" oninput="procesarEscaneoCedula(this.value, '${escapeJs(idFila)}')" placeholder="N° Doc / Escáner" required style="padding: 5px; border: 1px solid #007bff; border-radius: 3px; font-size: 11px;">
+    <input type="text" class="acomp-doc" value="${escapeHtml(doc)}" oninput="procesarEscaneoCedula(this.value, '${escapeJs(idFila)}')" placeholder="N° Doc / Escáner" required style="padding: 5px; border: 1px solid ${PALETA_PANEL.acento}; border-radius: 3px; font-size: 11px;">
     <input type="text" class="acomp-apellido1" value="${escapeHtml(ap1)}" placeholder="1er Apellido" required style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
     <input type="text" class="acomp-apellido2" value="${escapeHtml(ap2)}" placeholder="2do Apellido" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
     <input type="text" class="acomp-nombre1" value="${escapeHtml(nom1)}" placeholder="1er Nombre" required style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
@@ -1801,11 +1809,11 @@ async function agregarFilaAcompanante(nom1 = '', nom2 = '', ap1 = '', ap2 = '', 
     <input type="text" class="acomp-rh" value="${escapeHtml(rh)}" placeholder="O+" style="padding: 5px; text-align:center; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
     <input type="text" class="acomp-pais" value="${escapeHtml(pais)}" placeholder="País" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
     <input type="text" class="acomp-ciudad" value="${escapeHtml(ciudad)}" placeholder="Ciudad" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
-    <input type="text" class="acomp-manilla" value="${escapeHtml(manilla)}" placeholder="Manilla" required style="padding: 5px; border: 1px solid #007bff; border-radius: 3px; font-size: 11px; font-weight: bold; color: #007bff;">
+    <input type="text" class="acomp-manilla" value="${escapeHtml(manilla)}" placeholder="Manilla" required style="padding: 5px; border: 1px solid ${PALETA_PANEL.acento}; border-radius: 3px; font-size: 11px; font-weight: bold; color: ${PALETA_PANEL.acento};">
     <input type="text" class="acomp-tel" value="${escapeHtml(tel)}" placeholder="Teléfono" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
 
     <input type="hidden" class="acomp-foto-input" value="">
-    <button type="button" id="btn-foto-${escapeHtml(idFila)}" onclick="abrirModalCamara('acomp', '${escapeJs(idFila)}')" style="background:#17a2b8; color:white; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-size:10px; font-weight:bold;" title="Tomar foto">📷</button>
+    <button type="button" id="btn-foto-${escapeHtml(idFila)}" onclick="abrirModalCamara('acomp', '${escapeJs(idFila)}')" style="background:${PALETA_PANEL.acento}; color:white; border:none; padding:5px 8px; border-radius:3px; cursor:pointer; font-size:10px; font-weight:bold;" title="Tomar foto">📷</button>
 
     <button type="button" onclick="document.getElementById('${escapeJs(idFila)}').remove(); actualizarIndicadorCupoAcompanantes();" style="background: #dc3545; color: white; border: none; border-radius: 3px; padding: 5px 8px; cursor: pointer; font-weight: bold;" title="Quitar">✕</button>
   `;
@@ -1841,7 +1849,7 @@ async function abrirModalRecepcionCheckIn(roomId, huespedPreReserva = '', fIngre
   const btnFotoTitular = document.getElementById('btn-foto-titular');
   if (btnFotoTitular) {
     btnFotoTitular.innerText = '📷';
-    btnFotoTitular.style.background = '#17a2b8';
+    btnFotoTitular.style.background = PALETA_PANEL.acento;
   }
 
   await prepararManillasParaCheckIn();
@@ -2101,146 +2109,6 @@ async function guardarCheckInOficial(event) {
   });
 }
 
-async function abrirModalGestionAcompanantes(reservaId, numeroApto) {
-  setElementValue('acomp-reserva-id', reservaId);
-  setElementText('acomp-modal-title', `👥 Gestión de Acompañantes & Manillas - Apto ${numeroApto}`);
-  const formAcomp = document.getElementById('form-nuevo-acompanante');
-  if (formAcomp) formAcomp.reset();
-
-asegurarCamposCompletosNuevoAcompanante();
-
-  setElementValue('add-acomp-pais', 'COLOMBIA');
-  setElementValue('add-acomp-foto-input', '');
-
-  const btnFotoAdd = document.getElementById('btn-foto-nuevo-acomp');
-  if (btnFotoAdd) {
-    btnFotoAdd.innerText = '📷 Tomar Foto';
-    btnFotoAdd.style.background = '#17a2b8';
-  }
-
-  const libres = await obtenerManillasDisponibles();
-  setElementValue('add-acomp-manilla', libres[0] || '');
-
-  await cargarOcupantesActuales(reservaId);
-
-  const modal = document.getElementById('gestion-acompanantes-modal');
-  if (modal) {
-    modal.classList.remove('hidden');
-    modal.style.display = 'flex';
-  }
-}
-
-function closeGestionAcompanantesModal() {
-  const modal = document.getElementById('gestion-acompanantes-modal');
-  if (!modal) return;
-  modal.classList.add('hidden');
-  modal.style.display = 'none';
-}
-
-async function cargarOcupantesActuales(reservaId) {
-  const tbody = document.getElementById('tabla-ocupantes-actuales');
-  if (!tbody) return;
-
-  tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #666;">Cargando ocupantes...</td></tr>';
-
-  const reserva = allReservas.find(r => String(r.id) === String(reservaId));
-  let filaTitular = '';
-
-  if (reserva) {
-    const nombreTitular = reserva.cliente_nombre || reserva.huesped_nombre || 'Titular sin nombre';
-    const tipoDocTitular = reserva.tipo_documento_titular || reserva.cliente_tipo_documento || 'CC';
-    const docTitular = reserva.cliente_documento || reserva.documento || 'N/A';
-    const manillaTitular = reserva.manilla_titular || 'N/A';
-    const telTitular = reserva.cliente_telefono || reserva.telefono || '';
-    const extraInfo = [
-      telTitular ? `Tel: ${escapeHtml(telTitular)}` : '',
-      reserva.boleta ? `Boleta: ${escapeHtml(reserva.boleta)}` : '',
-      reserva.vehiculo === 'SI' ? `Vehículo${reserva.placa ? ` (${escapeHtml(reserva.placa)})` : ''}` : ''
-    ].filter(Boolean).join(' · ');
-
-    const fotoTitularHtml = reserva.foto_titular
-      ? `<img src="${escapeHtml(reserva.foto_titular)}" onclick="verFotoCompleta('${escapeJs(reserva.foto_titular)}')" style="width:38px; height:38px; border-radius:50%; object-fit:cover; border:2px solid #28a745; cursor:pointer;" title="Clic para ampliar foto del titular">`
-      : '<span style="color:#999; font-size:11px;">Sin foto</span>';
-
-    filaTitular = `
-      <tr style="background: #f0fdf4;">
-        <td>
-          <span style="background:#28a745; color:white; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:bold; display:inline-block; margin-bottom:2px;">👑 TITULAR</span><br>
-          <strong>${escapeHtml(tipoDocTitular)} ${escapeHtml(docTitular)}</strong>
-        </td>
-        <td><strong style="color: #28a745;">📿 #${escapeHtml(manillaTitular)}</strong></td>
-        <td>
-          <strong>${escapeHtml(nombreTitular)}</strong>
-          ${extraInfo ? `<br><small style="color:#555;">${extraInfo}</small>` : ''}
-        </td>
-        <td>—</td>
-        <td>${escapeHtml(reserva.cliente_pais || 'COLOMBIA')}</td>
-        <td>${fotoTitularHtml}</td>
-      </tr>
-    `;
-  }
-
-  try {
-    const res = await authFetch(`${API_URL}/reservas/${reservaId}/acompanantes?_=${Date.now()}`, {
-      cache: 'no-store'
-    });
-
-    if (res.ok) {
-      const ocupantes = await res.json();
-
-      if ((!ocupantes || ocupantes.length === 0) && !filaTitular) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #666;">No hay ocupantes registrados.</td></tr>';
-        return;
-      }
-
-      const filasAcomp = (ocupantes || []).map(o => {
-        const fotoMini = o.foto
-          ? `<img src="${escapeHtml(o.foto)}" onclick="verFotoCompleta('${escapeJs(o.foto)}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #007bff; cursor:pointer;" title="Clic para ampliar foto">`
-          : '<span style="color:#999; font-size:11px;">Sin foto</span>';
-
-        return `
-          <tr>
-            <td><strong>${escapeHtml(o.tipo_documento || 'CC')} ${escapeHtml(o.documento || 'N/A')}</strong></td>
-            <td><strong style="color: #007bff;">📿 #${escapeHtml(o.codigo_manilla || o.manilla || 'N/A')}</strong></td>
-            <td>${escapeHtml(o.nombres || '')} ${escapeHtml(o.apellidos || '')}</td>
-            <td>${escapeHtml(o.edad || 'N/A')}</td>
-            <td>${escapeHtml(o.pais || 'COLOMBIA')} (${escapeHtml(o.ciudad || '-')})</td>
-            <td>${fotoMini}</td>
-          </tr>
-        `;
-      }).join('');
-
-      tbody.innerHTML = filaTitular + filasAcomp;
-
-     const resumenEl = document.getElementById('modal-acomp-cupo-resumen');
-      if (resumenEl && reserva) {
-        const room = (allRooms || []).find(
-          r => String(r.id ?? r._id) === String(reserva.habitacion_id) ||
-               String(r.numero || r.room_number || '').trim().toLowerCase() === String(reserva.habitacion_numero || '').trim().toLowerCase()
-        );
-        const cap = obtenerCapacidadSugeridaHabitacion(room);
-        const acompLista = Array.isArray(ocupantes) ? ocupantes : [];
-        const totalActual = (filaTitular ? 1 : 0) + acompLista.length;
-        const excede = totalActual > cap;
-
-        reserva.huespedes_detalle = acompLista;
-        reserva.total_acompanantes = acompLista.length;
-
-        resumenEl.innerHTML = `<span class="${excede ? 'cupo-badge cupo-alerta' : 'cupo-badge cupo-ok'}">${excede ? '⚠️' : '👥'} Ocupantes: ${totalActual} / ${cap}</span>`;
-        actualizarEstadoFormularioAcompanantePorCupo(totalActual, cap);
-      }
-    } else {
-      tbody.innerHTML = filaTitular || '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">No se pudo cargar la lista de acompañantes.</td></tr>';
-    }
-
-  } catch (err) {
-    if (err.message !== 'Sesión expirada') {
-      console.error('Error al obtener acompañantes:', err);
-      tbody.innerHTML = filaTitular || '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">Error de conexión con el servidor.</td></tr>';
-    }
-  }
-}
-
 function calcularEdadDesdeDDMMAAAA(fdnStr) {
   if (!fdnStr || !fdnStr.includes('/')) return '';
   const partes = fdnStr.split('/').map(Number);
@@ -2263,24 +2131,24 @@ function asegurarCamposCompletosNuevoAcompanante() {
   const extraBox = document.createElement('div');
   extraBox.id = 'add-acomp-campos-extra';
   extraBox.style.cssText =
-    'display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-top:10px; margin-bottom:12px; padding:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px;';
+    `display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-top:10px; margin-bottom:12px; padding:10px; background:${PALETA_PANEL.superficie}; border:1px solid #e2e8f0; border-radius:6px;`;
 
   extraBox.innerHTML = `
     <div>
       <label style="display:block; font-size:11px; font-weight:bold; color:#334155; margin-bottom:3px;">GN (F/M):</label>
-      <input type="text" id="add-acomp-gn" maxlength="1" placeholder="F/M" style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:4px; text-transform:uppercase; font-size:12px;">
+      <input type="text" id="add-acomp-gn" maxlength="1" placeholder="F/M" style="width:100%; padding:6px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; text-transform:uppercase; font-size:12px;">
     </div>
     <div>
       <label style="display:block; font-size:11px; font-weight:bold; color:#334155; margin-bottom:3px;">Fecha Nac. (FDN):</label>
-      <input type="text" id="add-acomp-fdn" placeholder="DD/MM/AAAA" style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;">
+      <input type="text" id="add-acomp-fdn" placeholder="DD/MM/AAAA" style="width:100%; padding:6px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
     </div>
     <div>
       <label style="display:block; font-size:11px; font-weight:bold; color:#334155; margin-bottom:3px;">RH:</label>
-      <input type="text" id="add-acomp-rh" placeholder="O+" style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:4px; text-transform:uppercase; font-size:12px;">
+      <input type="text" id="add-acomp-rh" placeholder="O+" style="width:100%; padding:6px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; text-transform:uppercase; font-size:12px;">
     </div>
     <div>
       <label style="display:block; font-size:11px; font-weight:bold; color:#334155; margin-bottom:3px;">Teléfono:</label>
-      <input type="text" id="add-acomp-tel" placeholder="Teléfono" style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;">
+      <input type="text" id="add-acomp-tel" placeholder="Teléfono" style="width:100%; padding:6px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
     </div>
   `;
 
@@ -2343,6 +2211,146 @@ function actualizarEstadoFormularioAcompanantePorCupo(totalActual, capacidadMaxi
     submitBtn.title = lleno
       ? `Cupo máximo alcanzado (${totalActual}/${capacidadMaxima})`
       : 'Asignar manilla y registrar acompañante';
+  }
+}
+
+async function abrirModalGestionAcompanantes(reservaId, numeroApto) {
+  setElementValue('acomp-reserva-id', reservaId);
+  setElementText('acomp-modal-title', `👥 Gestión de Acompañantes & Manillas - Apto ${numeroApto}`);
+  const formAcomp = document.getElementById('form-nuevo-acompanante');
+  if (formAcomp) formAcomp.reset();
+
+  asegurarCamposCompletosNuevoAcompanante();
+
+  setElementValue('add-acomp-pais', 'COLOMBIA');
+  setElementValue('add-acomp-foto-input', '');
+
+  const btnFotoAdd = document.getElementById('btn-foto-nuevo-acomp');
+  if (btnFotoAdd) {
+    btnFotoAdd.innerText = '📷 Tomar Foto';
+    btnFotoAdd.style.background = PALETA_PANEL.acento;
+  }
+
+  const libres = await obtenerManillasDisponibles();
+  setElementValue('add-acomp-manilla', libres[0] || '');
+
+  await cargarOcupantesActuales(reservaId);
+
+  const modal = document.getElementById('gestion-acompanantes-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.style.display = 'flex';
+  }
+}
+
+function closeGestionAcompanantesModal() {
+  const modal = document.getElementById('gestion-acompanantes-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.style.display = 'none';
+}
+
+async function cargarOcupantesActuales(reservaId) {
+  const tbody = document.getElementById('tabla-ocupantes-actuales');
+  if (!tbody) return;
+
+  tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #666;">Cargando ocupantes...</td></tr>';
+
+  const reserva = allReservas.find(r => String(r.id) === String(reservaId));
+  let filaTitular = '';
+
+  if (reserva) {
+    const nombreTitular = reserva.cliente_nombre || reserva.huesped_nombre || 'Titular sin nombre';
+    const tipoDocTitular = reserva.tipo_documento_titular || reserva.cliente_tipo_documento || 'CC';
+    const docTitular = reserva.cliente_documento || reserva.documento || 'N/A';
+    const manillaTitular = reserva.manilla_titular || 'N/A';
+    const telTitular = reserva.cliente_telefono || reserva.telefono || '';
+    const extraInfo = [
+      telTitular ? `Tel: ${escapeHtml(telTitular)}` : '',
+      reserva.boleta ? `Boleta: ${escapeHtml(reserva.boleta)}` : '',
+      reserva.vehiculo === 'SI' ? `Vehículo${reserva.placa ? ` (${escapeHtml(reserva.placa)})` : ''}` : ''
+    ].filter(Boolean).join(' · ');
+
+    const fotoTitularHtml = reserva.foto_titular
+      ? `<img src="${escapeHtml(reserva.foto_titular)}" onclick="verFotoCompleta('${escapeJs(reserva.foto_titular)}')" style="width:38px; height:38px; border-radius:50%; object-fit:cover; border:2px solid ${PALETA_PANEL.exito}; cursor:pointer;" title="Clic para ampliar foto del titular">`
+      : '<span style="color:#999; font-size:11px;">Sin foto</span>';
+
+    filaTitular = `
+      <tr style="background: #f0fdf4;">
+        <td>
+          <span style="background:${PALETA_PANEL.exito}; color:white; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:bold; display:inline-block; margin-bottom:2px;">👑 TITULAR</span><br>
+          <strong>${escapeHtml(tipoDocTitular)} ${escapeHtml(docTitular)}</strong>
+        </td>
+        <td><strong style="color: ${PALETA_PANEL.exito};">📿 #${escapeHtml(manillaTitular)}</strong></td>
+        <td>
+          <strong>${escapeHtml(nombreTitular)}</strong>
+          ${extraInfo ? `<br><small style="color:#555;">${extraInfo}</small>` : ''}
+        </td>
+        <td>—</td>
+        <td>${escapeHtml(reserva.cliente_pais || 'COLOMBIA')}</td>
+        <td>${fotoTitularHtml}</td>
+      </tr>
+    `;
+  }
+
+  try {
+    const res = await authFetch(`${API_URL}/reservas/${reservaId}/acompanantes?_=${Date.now()}`, {
+      cache: 'no-store'
+    });
+
+    if (res.ok) {
+      const ocupantes = await res.json();
+
+      if ((!ocupantes || ocupantes.length === 0) && !filaTitular) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #666;">No hay ocupantes registrados.</td></tr>';
+        actualizarEstadoFormularioAcompanantePorCupo(0, 4);
+        return;
+      }
+
+      const filasAcomp = (ocupantes || []).map(o => {
+        const fotoMini = o.foto
+          ? `<img src="${escapeHtml(o.foto)}" onclick="verFotoCompleta('${escapeJs(o.foto)}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid ${PALETA_PANEL.acento}; cursor:pointer;" title="Clic para ampliar foto">`
+          : '<span style="color:#999; font-size:11px;">Sin foto</span>';
+
+        return `
+          <tr>
+            <td><strong>${escapeHtml(o.tipo_documento || 'CC')} ${escapeHtml(o.documento || 'N/A')}</strong></td>
+            <td><strong style="color: ${PALETA_PANEL.acento};">📿 #${escapeHtml(o.codigo_manilla || o.manilla || 'N/A')}</strong></td>
+            <td>${escapeHtml(o.nombres || '')} ${escapeHtml(o.apellidos || '')}</td>
+            <td>${escapeHtml(o.edad || 'N/A')}</td>
+            <td>${escapeHtml(o.pais || 'COLOMBIA')} (${escapeHtml(o.ciudad || '-')})</td>
+            <td>${fotoMini}</td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.innerHTML = filaTitular + filasAcomp;
+
+      const resumenEl = document.getElementById('modal-acomp-cupo-resumen');
+      if (resumenEl && reserva) {
+        const room = (allRooms || []).find(
+          r => String(r.id ?? r._id) === String(reserva.habitacion_id) ||
+               String(r.numero || r.room_number || '').trim().toLowerCase() === String(reserva.habitacion_numero || '').trim().toLowerCase()
+        );
+        const cap = obtenerCapacidadSugeridaHabitacion(room);
+        const acompLista = Array.isArray(ocupantes) ? ocupantes : [];
+        const totalActual = (filaTitular ? 1 : 0) + acompLista.length;
+        const excede = totalActual > cap;
+
+        reserva.huespedes_detalle = acompLista;
+        reserva.total_acompanantes = acompLista.length;
+
+        resumenEl.innerHTML = `<span class="${excede ? 'cupo-badge cupo-alerta' : 'cupo-badge cupo-ok'}">${excede ? '⚠️' : '👥'} Ocupantes: ${totalActual} / ${cap}</span>`;
+        actualizarEstadoFormularioAcompanantePorCupo(totalActual, cap);
+      }
+    } else {
+      tbody.innerHTML = filaTitular || '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">No se pudo cargar la lista de acompañantes.</td></tr>';
+    }
+  } catch (err) {
+    if (err.message !== 'Sesión expirada') {
+      console.error('Error al obtener acompañantes:', err);
+      tbody.innerHTML = filaTitular || '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">Error de conexión con el servidor.</td></tr>';
+    }
   }
 }
 
@@ -2428,12 +2436,6 @@ async function guardarNuevoAcompananteExistente(event) {
   });
 }
 
-let currentVideoElement = null;
-let currentCanvasElement = null;
-let activePhotoInputTarget = null;
-let activePhotoButtonTarget = null;
-let mediaStream = null;
-
 function abrirModalCamara(tipo, idFila = '') {
   if (tipo === 'titular') {
     activePhotoInputTarget = document.getElementById('checkin-op-foto-input');
@@ -2459,15 +2461,17 @@ function abrirModalCamara(tipo, idFila = '') {
   if (!modalCam) {
     modalCam = document.createElement('div');
     modalCam.id = 'modal-camara-captura';
-    modalCam.style.cssText = 'position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); display:flex; justify-content:center; align-items:center; z-index:9999;';
+    modalCam.style.cssText = `position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15, 41, 74, 0.78); display:flex; justify-content:center; align-items:center; z-index:9999; padding:16px;`;
     modalCam.innerHTML = `
-      <div style="background:#fff; padding:20px; border-radius:8px; text-align:center; max-width:400px; width:100%;">
-        <h3>Tomar Fotografía</h3>
-        <video id="cam-preview" autoplay playsinline style="width:100%; height:250px; background:#000; border-radius:4px; object-fit:cover;"></video>
-        <canvas id="cam-canvas" style="display:none;"></canvas>
-        <div style="margin-top:15px; display:flex; justify-content:space-around;">
-          <button type="button" id="btn-ejecutar-captura" style="background:#28a745; color:#fff; border:none; padding:8px 15px; border-radius:4px; font-weight:bold; cursor:pointer;">📸 Capturar</button>
-          <button type="button" id="btn-cerrar-camara" style="background:#dc3545; color:#fff; border:none; padding:8px 15px; border-radius:4px; font-weight:bold; cursor:pointer;">❌ Cancelar</button>
+      <div style="background:#fff; border:1px solid ${PALETA_PANEL.borde}; border-radius:10px; text-align:center; max-width:420px; width:100%; overflow:hidden; box-shadow:0 16px 32px rgba(15, 41, 74, 0.25);">
+        <div style="background:${PALETA_PANEL.primario}; color:#fff; padding:12px 16px; font-weight:bold;">Tomar Fotografía</div>
+        <div style="padding:16px; background:${PALETA_PANEL.superficie};">
+          <video id="cam-preview" autoplay playsinline style="width:100%; height:250px; background:${PALETA_PANEL.primario}; border-radius:6px; object-fit:cover;"></video>
+          <canvas id="cam-canvas" style="display:none;"></canvas>
+          <div style="margin-top:14px; display:flex; justify-content:space-around; gap:10px;">
+            <button type="button" id="btn-ejecutar-captura" style="background:${PALETA_PANEL.exito}; color:#fff; border:none; padding:8px 15px; border-radius:6px; font-weight:bold; cursor:pointer; flex:1;">📸 Capturar</button>
+            <button type="button" id="btn-cerrar-camara" style="background:${PALETA_PANEL.acento}; color:#fff; border:none; padding:8px 15px; border-radius:6px; font-weight:bold; cursor:pointer; flex:1;">❌ Cancelar</button>
+          </div>
         </div>
       </div>
     `;
@@ -2527,7 +2531,7 @@ function capturarFotoReal() {
 
   if (activePhotoButtonTarget) {
     activePhotoButtonTarget.innerText = '✅ Foto Lista';
-    activePhotoButtonTarget.style.background = '#28a745';
+    activePhotoButtonTarget.style.background = PALETA_PANEL.exito;
   }
 
   cerrarModalCamara();
@@ -2652,7 +2656,7 @@ async function registrarManillasMasivas(event) {
         }
       }
     } catch {
-      // Si falla la consulta previa, continuamos con la respuesta del POST
+      // Continuar con la respuesta del POST si falla la consulta previa
     }
 
     const yaExistian = rangoSolicitado.filter(cod => existentesPrevias.has(cod));
@@ -2733,7 +2737,7 @@ async function cargarBoletas() {
       tbody.innerHTML = data.map(b => {
         const estadoBadge = b.usada
           ? '<span style="background:#dc3545; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Usada</span>'
-          : '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Disponible</span>';
+          : `<span style="background:${PALETA_PANEL.exito}; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Disponible</span>`;
 
         const habitacionTexto = b.numero_habitacion ? `Apto ${b.numero_habitacion}` : `ID: ${b.habitacion_id}`;
 
@@ -2753,9 +2757,271 @@ async function cargarBoletas() {
   }
 }
 
+// --- FILTROS Y UBICACIÓN DE ASIGNACIÓN DE MANILLAS ---
+
+function extraerFechaManillaIso(m) {
+  const raw =
+    m.fecha_asignacion ||
+    m.asignada_en ||
+    m.fecha_creacion ||
+    m.creado_en ||
+    m.created_at ||
+    m.fecha_entrada ||
+    '';
+  return raw ? String(raw).split('T')[0] : '';
+}
+
+function normalizarCodigoManilla(val) {
+  return String(val ?? '').trim().toLowerCase();
+}
+
+async function construirMapaAsignacionesManillas(manillasLista = []) {
+  const mapa = new Map();
+
+  if (!allReservas || allReservas.length === 0) {
+    try {
+      const resR = await authFetch(`${API_URL}/reservas?limit=300&_=${Date.now()}`, {
+        cache: 'no-store'
+      });
+      if (resR.ok) {
+        const dataR = await resR.json();
+        allReservas = Array.isArray(dataR) ? dataR : (dataR.data || dataR.reservas || []);
+      }
+    } catch {
+      // Continuar con los datos disponibles
+    }
+  }
+
+  const reservasConsultables = (allReservas || []).filter(r => {
+    const est = String(r.estado || '').toLowerCase();
+    return est !== 'cancelada';
+  });
+
+  for (const r of reservasConsultables) {
+    const fEntrada = r.fecha_entrada ? String(r.fecha_entrada).split('T')[0] : '';
+    const fSalida = r.fecha_salida ? String(r.fecha_salida).split('T')[0] : '';
+    const apto = r.habitacion_numero || r.habitacion_id || 'N/A';
+    const titularNombre = r.cliente_nombre || r.huesped_nombre || 'Titular sin nombre';
+    const titularDoc = r.cliente_documento || r.documento || 'N/A';
+
+    if (r.manilla_titular) {
+      mapa.set(normalizarCodigoManilla(r.manilla_titular), {
+        persona: titularNombre,
+        documento: titularDoc,
+        rol: '👑 Titular',
+        apartamento: apto,
+        reservaId: r.id,
+        fechaReferencia: fEntrada || fSalida || '',
+        rangoFechas: `${fEntrada || 'N/A'} ➔ ${fSalida || 'N/A'}`
+      });
+    }
+
+    if (Array.isArray(r.huespedes_detalle)) {
+      for (const a of r.huespedes_detalle) {
+        const codA = a.codigo_manilla || a.manilla;
+        if (codA) {
+          const nomA = `${a.nombres || `${a.primer_nombre || ''} ${a.segundo_nombre || ''}`} ${a.apellidos || `${a.primer_apellido || ''} ${a.segundo_apellido || ''}`}`.replace(/\s+/g, ' ').trim();
+          mapa.set(normalizarCodigoManilla(codA), {
+            persona: nomA || 'Acompañante',
+            documento: a.documento || 'N/A',
+            rol: '👤 Acompañante',
+            apartamento: apto,
+            reservaId: r.id,
+            fechaReferencia: fEntrada || fSalida || '',
+            rangoFechas: `${fEntrada || 'N/A'} ➔ ${fSalida || 'N/A'}`
+          });
+        }
+      }
+    }
+  }
+
+  const codigosAsignadosFaltantes = manillasLista.filter(m => {
+    const est = String(m.estado || 'libre').toLowerCase();
+    const cod = normalizarCodigoManilla(m.codigo_manilla);
+    return (est === 'asignada' || est === 'ocupada') && cod && !mapa.has(cod);
+  });
+
+  if (codigosAsignadosFaltantes.length > 0 && reservasConsultables.length > 0) {
+    const candidatosReserva = reservasConsultables.slice(0, 25);
+    await Promise.all(
+      candidatosReserva.map(async (r) => {
+        try {
+          const resA = await authFetch(`${API_URL}/reservas/${r.id}/acompanantes?_=${Date.now()}`, {
+            cache: 'no-store'
+          });
+          if (!resA.ok) return;
+          const acompList = await resA.json();
+          if (!Array.isArray(acompList)) return;
+
+          const fEntrada = r.fecha_entrada ? String(r.fecha_entrada).split('T')[0] : '';
+          const fSalida = r.fecha_salida ? String(r.fecha_salida).split('T')[0] : '';
+          const apto = r.habitacion_numero || r.habitacion_id || 'N/A';
+
+          for (const a of acompList) {
+            const codA = a.codigo_manilla || a.manilla;
+            if (!codA) continue;
+            const nomA = `${a.nombres || `${a.primer_nombre || ''} ${a.segundo_nombre || ''}`} ${a.apellidos || `${a.primer_apellido || ''} ${a.segundo_apellido || ''}`}`.replace(/\s+/g, ' ').trim();
+            mapa.set(normalizarCodigoManilla(codA), {
+              persona: nomA || 'Acompañante',
+              documento: a.documento || 'N/A',
+              rol: '👤 Acompañante',
+              apartamento: apto,
+              reservaId: r.id,
+              fechaReferencia: fEntrada || fSalida || '',
+              rangoFechas: `${fEntrada || 'N/A'} ➔ ${fSalida || 'N/A'}`
+            });
+          }
+        } catch {
+          // Ignorar errores puntuales por reserva
+        }
+      })
+    );
+  }
+
+  return mapa;
+}
+
+function asegurarBarraFiltrosManillas() {
+  const tbody = document.getElementById('lista-manillas');
+  if (!tbody) return;
+  const tabla = tbody.closest('table');
+  if (!tabla || document.getElementById('manillas-filter-bar')) return;
+
+  const bar = document.createElement('div');
+  bar.id = 'manillas-filter-bar';
+  bar.style.cssText =
+    `display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-bottom:10px; padding:10px; background:${PALETA_PANEL.superficie}; border:1px solid ${PALETA_PANEL.borde}; border-radius:6px; align-items:end;`;
+
+  bar.innerHTML = `
+    <div>
+      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Buscar (# / Persona / Apto):</label>
+      <input type="text" id="filtro-manilla-texto" placeholder="Ej. 105, Juan, 102..." oninput="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
+    </div>
+    <div>
+      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Consecutivo Desde:</label>
+      <input type="number" id="filtro-manilla-desde" placeholder="Ej. 100" oninput="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
+    </div>
+    <div>
+      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Consecutivo Hasta:</label>
+      <input type="number" id="filtro-manilla-hasta" placeholder="Ej. 120" oninput="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
+    </div>
+    <div>
+      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Fecha Desde:</label>
+      <input type="date" id="filtro-manilla-fecha-desde" onchange="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
+    </div>
+    <div>
+      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Fecha Hasta:</label>
+      <input type="date" id="filtro-manilla-fecha-hasta" onchange="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
+    </div>
+    <div>
+      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Estado:</label>
+      <select id="filtro-manilla-estado" onchange="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
+        <option value="todas">Todas</option>
+        <option value="libre">Libres</option>
+        <option value="asignada">Asignadas</option>
+      </select>
+    </div>
+    <div style="display:flex; gap:6px;">
+      <button type="button" onclick="limpiarFiltrosManillas()" style="background:${PALETA_PANEL.primario}; color:white; border:none; padding:7px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; width:100%;">
+        🧹 Limpiar
+      </button>
+    </div>
+  `;
+
+  tabla.parentNode.insertBefore(bar, tabla);
+}
+
+function limpiarFiltrosManillas() {
+  setElementValue('filtro-manilla-texto', '');
+  setElementValue('filtro-manilla-desde', '');
+  setElementValue('filtro-manilla-hasta', '');
+  setElementValue('filtro-manilla-fecha-desde', '');
+  setElementValue('filtro-manilla-fecha-hasta', '');
+  setElementValue('filtro-manilla-estado', 'todas');
+  filtrarTablaManillas();
+}
+
+function filtrarTablaManillas() {
+  const tbody = document.getElementById('lista-manillas');
+  if (!tbody) return;
+
+  const texto = (document.getElementById('filtro-manilla-texto')?.value || '').trim().toLowerCase();
+  const desdeNum = parseInt(document.getElementById('filtro-manilla-desde')?.value || '', 10);
+  const hastaNum = parseInt(document.getElementById('filtro-manilla-hasta')?.value || '', 10);
+  const fechaDesde = document.getElementById('filtro-manilla-fecha-desde')?.value || '';
+  const fechaHasta = document.getElementById('filtro-manilla-fecha-hasta')?.value || '';
+  const estadoSel = (document.getElementById('filtro-manilla-estado')?.value || 'todas').toLowerCase();
+
+  const filtradas = (manillasDetalleCache || []).filter(m => {
+    const codStr = String(m.codigo_manilla ?? '').trim();
+    const codNum = parseInt(codStr, 10);
+    const estLower = String(m.estado || 'libre').toLowerCase();
+    const esAsignada = estLower === 'asignada' || estLower === 'ocupada';
+    const asig = asignacionesManillasMap.get(normalizarCodigoManilla(codStr)) || null;
+
+    if (estadoSel === 'libre' && esAsignada) return false;
+    if (estadoSel === 'asignada' && !esAsignada) return false;
+
+    if (!Number.isNaN(desdeNum) && (Number.isNaN(codNum) || codNum < desdeNum)) return false;
+    if (!Number.isNaN(hastaNum) && (Number.isNaN(codNum) || codNum > hastaNum)) return false;
+
+    const fechaItem = asig?.fechaReferencia || extraerFechaManillaIso(m);
+    if (fechaDesde && (!fechaItem || fechaItem < fechaDesde)) return false;
+    if (fechaHasta && (!fechaItem || fechaItem > fechaHasta)) return false;
+
+    if (texto) {
+      const matchCod = codStr.toLowerCase().includes(texto);
+      const matchPersona = String(asig?.persona || '').toLowerCase().includes(texto);
+      const matchDoc = String(asig?.documento || '').toLowerCase().includes(texto);
+      const matchApto = String(asig?.apartamento || '').toLowerCase().includes(texto);
+      if (!matchCod && !matchPersona && !matchDoc && !matchApto) return false;
+    }
+
+    return true;
+  });
+
+  if (filtradas.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #666; padding: 15px;">No hay manillas que coincidan con los filtros.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtradas.map(m => {
+    const estadoLower = (m.estado || 'libre').toLowerCase();
+    const esAsignada = estadoLower === 'asignada' || estadoLower === 'ocupada';
+    const estadoBadge = esAsignada
+      ? `<span style="background:${PALETA_PANEL.acento}; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Asignada</span>`
+      : `<span style="background:${PALETA_PANEL.exito}; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Libre</span>`;
+
+    const asig = asignacionesManillasMap.get(normalizarCodigoManilla(m.codigo_manilla));
+    const asignadoHtml = asig
+      ? `<div>
+           <strong>${escapeHtml(asig.persona)}</strong> <span style="font-size:11px; color:#475569;">(${escapeHtml(asig.rol)})</span><br>
+           <small style="color:#64748b;">Doc: ${escapeHtml(asig.documento)} · Apto ${escapeHtml(asig.apartamento)}</small>
+         </div>`
+      : (esAsignada
+          ? '<span style="color:#d97706; font-size:12px;">Asignada (sin detalle en reserva cargada)</span>'
+          : '<span style="color:#64748b; font-size:12px;">Sin asignar</span>');
+
+    const fechaHtml = asig?.rangoFechas
+      ? `<small style="color:#334155;">${escapeHtml(asig.rangoFechas)}</small>`
+      : `<small style="color:#64748b;">${escapeHtml(extraerFechaManillaIso(m) || '—')}</small>`;
+
+    return `
+      <tr>
+        <td><strong>#${escapeHtml(m.codigo_manilla)}</strong></td>
+        <td>${estadoBadge}</td>
+        <td>${asignadoHtml}</td>
+        <td>${fechaHtml}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
 async function cargarManillas() {
   const tbody = document.getElementById('lista-manillas');
   if (!tbody) return;
+
+  asegurarBarraFiltrosManillas();
 
   try {
     const res = await authFetch(`${API_URL}/inventario/manillas?_=${Date.now()}`, {
@@ -2764,27 +3030,15 @@ async function cargarManillas() {
 
     if (res.ok) {
       const data = await res.json();
+      manillasDetalleCache = Array.isArray(data) ? data : [];
 
-      if (data.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #666; padding: 15px;">No hay manillas registradas.</td></tr>`;
+      if (manillasDetalleCache.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #666; padding: 15px;">No hay manillas registradas.</td></tr>`;
         return;
       }
 
-      tbody.innerHTML = data.map(m => {
-        const estadoLower = (m.estado || 'libre').toLowerCase();
-        let estadoBadge = '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Libre</span>';
-
-        if (estadoLower === 'asignada' || estadoLower === 'ocupada') {
-          estadoBadge = '<span style="background:#17a2b8; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Asignada</span>';
-        }
-
-        return `
-          <tr>
-            <td><strong>${escapeHtml(m.codigo_manilla)}</strong></td>
-            <td>${estadoBadge}</td>
-          </tr>
-        `;
-      }).join('');
+      asignacionesManillasMap = await construirMapaAsignacionesManillas(manillasDetalleCache);
+      filtrarTablaManillas();
     }
   } catch (err) {
     if (err.message !== 'Sesión expirada') {
@@ -2978,16 +3232,16 @@ function asegurarBarraHerramientasReservas() {
 
   const toolbar = document.createElement('div');
   toolbar.id = 'reservas-toolbar';
-  toolbar.style.cssText = 'display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:12px; background:#f8f9fa; padding:10px 12px; border-radius:6px; border:1px solid #e2e8f0;';
+  toolbar.style.cssText = `display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:12px; background:${PALETA_PANEL.superficie}; padding:10px 12px; border-radius:6px; border:1px solid ${PALETA_PANEL.borde};`;
   toolbar.innerHTML = `
     <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; flex:1;">
       <input
         type="text"
         id="search-reservas-input"
         placeholder="🔍 Buscar por # Registro, Apto, Titular, Documento o Boleta..."
-        style="flex:1; min-width:250px; padding:8px 12px; border:1px solid #cbd5e0; border-radius:5px; font-size:13px;"
+        style="flex:1; min-width:250px; padding:8px 12px; border:1px solid ${PALETA_PANEL.borde}; border-radius:5px; font-size:13px;"
       />
-      <select id="filter-reservas-estado" style="padding:8px 10px; border:1px solid #cbd5e0; border-radius:5px; font-size:13px;">
+      <select id="filter-reservas-estado" style="padding:8px 10px; border:1px solid ${PALETA_PANEL.borde}; border-radius:5px; font-size:13px; color:${PALETA_PANEL.primario};">
         <option value="todos">Todos los estados</option>
         <option value="ocupada">Ocupada</option>
         <option value="confirmada">Confirmada</option>
@@ -2995,14 +3249,14 @@ function asegurarBarraHerramientasReservas() {
         <option value="finalizada">Finalizada</option>
         <option value="cancelada">Cancelada</option>
       </select>
-      <select id="filter-reservas-hoy" style="padding:8px 10px; border:1px solid #cbd5e0; border-radius:5px; font-size:13px;">
+      <select id="filter-reservas-hoy" style="padding:8px 10px; border:1px solid ${PALETA_PANEL.borde}; border-radius:5px; font-size:13px; color:${PALETA_PANEL.primario};">
         <option value="todos">Cualquier fecha</option>
         <option value="llegada_hoy">🛬 Por llegar hoy</option>
         <option value="salida_hoy">🛫 Check-out hoy</option>
       </select>
     </div>
     <div style="display:flex; gap:8px; align-items:center;">
-      <button type="button" onclick="exportarReservasCSV()" style="background:#28a745; color:white; border:none; padding:8px 12px; border-radius:5px; cursor:pointer; font-weight:bold; font-size:12px;">
+      <button type="button" onclick="exportarReservasCSV()" style="background:${PALETA_PANEL.exito}; color:white; border:none; padding:8px 12px; border-radius:5px; cursor:pointer; font-weight:bold; font-size:12px;">
         📊 Exportar Excel / CSV
       </button>
     </div>
@@ -3164,10 +3418,10 @@ function renderTablaHistorial(lista) {
 
   tbody.innerHTML = lista.map(item => {
     const estado = (item.estado || 'pendiente').toLowerCase();
-    let estadoBadge = '<span style="background:#17a2b8; color:white; padding:4px 8px; border-radius:12px; font-weight:bold; font-size:12px;">Pendiente</span>';
+    let estadoBadge = `<span style="background:${PALETA_PANEL.acento}; color:white; padding:4px 8px; border-radius:12px; font-weight:bold; font-size:12px;">Pendiente</span>`;
 
     if (estado === 'ocupada' || estado === 'confirmada') {
-      estadoBadge = '<span style="background:#28a745; color:white; padding:4px 8px; border-radius:12px; font-weight:bold; font-size:12px;">Ocupada</span>';
+      estadoBadge = `<span style="background:${PALETA_PANEL.exito}; color:white; padding:4px 8px; border-radius:12px; font-weight:bold; font-size:12px;">Ocupada</span>`;
     } else if (estado === 'finalizada') {
       estadoBadge = '<span style="background:#6c757d; color:white; padding:4px 8px; border-radius:12px; font-weight:bold; font-size:12px;">Finalizada</span>';
     } else if (estado === 'cancelada') {
@@ -3185,7 +3439,7 @@ function renderTablaHistorial(lista) {
     return `
       <tr>
         <td>
-          <span style="background:#1a365d; color:white; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:bold;">Reg #${escapeHtml(ordenEdificio)}</span><br>
+          <span style="background:${PALETA_PANEL.primario}; color:white; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:bold;">Reg #${escapeHtml(ordenEdificio)}</span><br>
           <strong>Apto ${escapeHtml(numeroHabitacion)}</strong><br>
           <small style="color:#666;">ID: ${escapeHtml(item.id)}${boletaInfo}</small>
         </td>
@@ -3194,14 +3448,14 @@ function renderTablaHistorial(lista) {
           ${docCliente ? `<br><small style="color:#666;">Doc: ${escapeHtml(docCliente)}</small>` : ''}
         </td>
         <td>
-          <button onclick="abrirModalGestionAcompanantes('${escapeJs(item.id)}', '${escapeJs(numeroHabitacion)}')" style="background:#6f42c1; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">
+          <button onclick="abrirModalGestionAcompanantes('${escapeJs(item.id)}', '${escapeJs(numeroHabitacion)}')" style="background:${PALETA_PANEL.primario}; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">
             👥 Acompañantes / Manillas
           </button>
         </td>
         <td>📅 ${escapeHtml(fechaEntrada)} ➔ ${escapeHtml(fechaSalida)}</td>
         <td>${estadoBadge}</td>
         <td>
-          <button onclick="descargarComprobantePDF('${escapeJs(item.id)}')" style="background:#17a2b8; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:12px;">
+          <button onclick="descargarComprobantePDF('${escapeJs(item.id)}')" style="background:${PALETA_PANEL.acento}; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:12px;">
             📄 Ver Comprobante
           </button>
         </td>
@@ -3218,7 +3472,7 @@ async function descargarComprobantePDF(reservaId) {
 
     if (response.ok) {
       if (currentPdfObjectUrl) {
-        window.URL.revokeObjectURL(currentPdfObjectUrl);
+        liberarObjectUrlSeguro(currentPdfObjectUrl);
       }
 
       const blob = await response.blob();
@@ -3256,7 +3510,7 @@ function closePdfModal() {
   const iframe = document.getElementById('pdf-viewer-frame');
   if (iframe) iframe.src = '';
   if (currentPdfObjectUrl) {
-    window.URL.revokeObjectURL(currentPdfObjectUrl);
+    liberarObjectUrlSeguro(currentPdfObjectUrl);
     currentPdfObjectUrl = null;
   }
 }
@@ -3328,7 +3582,7 @@ function asegurarBotonExportarVisitas() {
   btn.id = 'btn-exportar-visitas';
   btn.type = 'button';
   btn.innerText = '📊 Exportar Visitas CSV';
-  btn.style.cssText = 'background:#28a745; color:white; border:none; padding:8px 12px; border-radius:5px; cursor:pointer; font-weight:bold; font-size:12px; margin-left:8px;';
+  btn.style.cssText = `background:${PALETA_PANEL.exito}; color:white; border:none; padding:8px 12px; border-radius:5px; cursor:pointer; font-weight:bold; font-size:12px; margin-left:8px;`;
   btn.onclick = exportarVisitasCSV;
   searchInput.parentNode.insertBefore(btn, searchInput.nextSibling);
 }
@@ -3404,13 +3658,13 @@ function cambiarPestanaVisitas(tipo) {
   const btnVisitantes = document.getElementById('tab-btn-visitantes');
 
   if (btnTodos && btnEmpleados && btnVisitantes) {
-    btnTodos.style.background = tipo === 'todos' ? '#007bff' : '#e0e0e0';
+    btnTodos.style.background = tipo === 'todos' ? PALETA_PANEL.acento : '#e0e0e0';
     btnTodos.style.color = tipo === 'todos' ? 'white' : '#333';
 
-    btnEmpleados.style.background = tipo === 'empleado' ? '#007bff' : '#e0e0e0';
+    btnEmpleados.style.background = tipo === 'empleado' ? PALETA_PANEL.acento : '#e0e0e0';
     btnEmpleados.style.color = tipo === 'empleado' ? 'white' : '#333';
 
-    btnVisitantes.style.background = tipo === 'visitante' ? '#007bff' : '#e0e0e0';
+    btnVisitantes.style.background = tipo === 'visitante' ? PALETA_PANEL.acento : '#e0e0e0';
     btnVisitantes.style.color = tipo === 'visitante' ? 'white' : '#333';
   }
 
@@ -3453,7 +3707,7 @@ async function abrirModalRegistroPersonal() {
   const btnFotoEmp = document.getElementById('btn-foto-emp');
   if (btnFotoEmp) {
     btnFotoEmp.innerText = '📷';
-    btnFotoEmp.style.background = '#17a2b8';
+    btnFotoEmp.style.background = PALETA_PANEL.acento;
   }
 
   const modal = document.getElementById('modal-reg-empleado');
@@ -3483,7 +3737,7 @@ async function abrirModalRegistroVisitante() {
   const btnFotoVis = document.getElementById('btn-foto-vis');
   if (btnFotoVis) {
     btnFotoVis.innerText = '📷';
-    btnFotoVis.style.background = '#17a2b8';
+    btnFotoVis.style.background = PALETA_PANEL.acento;
   }
 
   const modal = document.getElementById('modal-reg-visitante');
@@ -3691,21 +3945,21 @@ function renderTablaVisitas() {
 
   tbody.innerHTML = datos.map(item => {
     const tipoBadge = item.tipo === 'empleado'
-      ? '<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">👷 Empleado / Mantenimiento</span>'
-      : '<span style="background:#007bff; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🚪 Visitante</span>';
+      ? `<span style="background:${PALETA_PANEL.exito}; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">👷 Empleado / Mantenimiento</span>`
+      : `<span style="background:${PALETA_PANEL.acento}; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">🚪 Visitante</span>`;
 
     let detalleBadge = '';
     if (item.tipo === 'empleado') {
       detalleBadge = `<strong style="color: #333;">${e(item.rol)}</strong><br><small style="color:#666;">${e(item.detalles)}</small>`;
     } else {
       const authEstado = item.autorizacion || 'Autorizado';
-      let colorAuth = '#28a745';
+      let colorAuth = PALETA_PANEL.exito;
       if (authEstado === 'Pendiente') colorAuth = '#ffc107';
       if (authEstado === 'Rechazado') colorAuth = '#dc3545';
       detalleBadge = `<span style="background:${colorAuth}; color:white; padding:3px 8px; border-radius:10px; font-size:11px; font-weight:bold;">${e(authEstado)}</span>`;
     }
 
-    let colorEstado = '#28a745';
+    let colorEstado = PALETA_PANEL.exito;
     let textoEstado = item.estado || 'En Torre';
     if (textoEstado === 'Esperando autorización' || item.autorizacion === 'Pendiente') colorEstado = '#e0a800';
     if (textoEstado === 'Acceso denegado' || item.autorizacion === 'Rechazado') colorEstado = '#dc3545';
@@ -3716,7 +3970,7 @@ function renderTablaVisitas() {
       accionBtn = `<button onclick="marcarSalidaVisita('${escapeJs(item.id)}')" style="background:#dc3545; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">🚪 Registrar Salida</button>`;
     } else if (item.autorizacion === 'Pendiente') {
       accionBtn = `
-        <button onclick="resolverAutorizacionVisita('${escapeJs(item.id)}', 'Autorizado')" style="background:#28a745; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px; margin-right:4px;">✅ Autorizar</button>
+        <button onclick="resolverAutorizacionVisita('${escapeJs(item.id)}', 'Autorizado')" style="background:${PALETA_PANEL.exito}; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px; margin-right:4px;">✅ Autorizar</button>
         <button onclick="resolverAutorizacionVisita('${escapeJs(item.id)}', 'Rechazado')" style="background:#6c757d; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:11px;">⛔ Denegar</button>`;
     } else if (textoEstado === 'Retirado') {
       accionBtn = '<span style="color: #666; font-size: 11px;">Salida registrada</span>';
@@ -3726,7 +3980,7 @@ function renderTablaVisitas() {
     const fechaFmt = item.creado_en ? String(item.creado_en).split('T')[0] : '';
 
     const fotoMini = item.foto
-      ? `<img src="${e(item.foto)}" onclick="verFotoCompleta('${escapeJs(item.foto)}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid #28a745; cursor:pointer; vertical-align:middle; margin-right:8px;" title="Clic para ampliar foto">`
+      ? `<img src="${e(item.foto)}" onclick="verFotoCompleta('${escapeJs(item.foto)}')" style="width:35px; height:35px; border-radius:50%; object-fit:cover; border:2px solid ${PALETA_PANEL.exito}; cursor:pointer; vertical-align:middle; margin-right:8px;" title="Clic para ampliar foto">`
       : '';
 
     return `
@@ -3869,7 +4123,7 @@ async function cargarAuditoriaLogs() {
         <tr>
           <td style="white-space: nowrap;">${escapeHtml(fechaFmt)}</td>
           <td><strong>${escapeHtml(usuarioTxt)}</strong></td>
-          <td><span style="background:#e2e8f0; color:#1e293b; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:bold;">${escapeHtml(moduloTxt)}</span></td>
+          <td><span style="background:#e2e8f0; color:${PALETA_PANEL.primario}; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:bold;">${escapeHtml(moduloTxt)}</span></td>
           <td><strong>${escapeHtml(accionTxt)}</strong></td>
           <td style="font-size:12px; color:#475569;">${escapeHtml(detalleTxt)}</td>
         </tr>
