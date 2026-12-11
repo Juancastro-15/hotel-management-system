@@ -996,6 +996,9 @@ function obtenerOcupantesActualesHabitacion(room) {
   if (!room) return 0;
   const estado = String(room.estado || room.status || '').toLowerCase();
 
+  // Si la habitación está disponible, no tiene ocupantes actuales
+  if (estado === 'disponible') return 0;
+
   if (typeof room.total_huespedes === 'number') return room.total_huespedes;
   if (typeof room.huespedes_actuales === 'number') return room.huespedes_actuales;
 
@@ -2630,6 +2633,40 @@ async function registrarManillasMasivas(event) {
       return;
     }
 
+    const rangoSolicitado = [];
+    for (let n = inicio; n <= fin; n++) {
+      rangoSolicitado.push(String(n));
+    }
+
+    let existentesPrevias = new Set();
+    try {
+      const resPrev = await authFetch(`${API_URL}/inventario/manillas?_=${Date.now()}`, {
+        cache: 'no-store'
+      });
+      if (resPrev.ok) {
+        const prevData = await resPrev.json();
+        if (Array.isArray(prevData)) {
+          existentesPrevias = new Set(
+            prevData.map(m => String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim())
+          );
+        }
+      }
+    } catch {
+      // Si falla la consulta previa, continuamos con la respuesta del POST
+    }
+
+    const yaExistian = rangoSolicitado.filter(cod => existentesPrevias.has(cod));
+    const nuevasEsperadas = rangoSolicitado.filter(cod => !existentesPrevias.has(cod));
+
+    if (yaExistian.length > 0 && nuevasEsperadas.length === 0) {
+      const detalle = yaExistian.length === 1
+        ? `La manilla #${yaExistian[0]} ya está creada en el inventario.`
+        : `Las manillas del rango ${inicio} al ${fin} ya están creadas en el inventario.`;
+      alert(`⚠️ ${detalle} No se crearon manillas nuevas.`);
+      await cargarManillas();
+      return;
+    }
+
     try {
       const res = await authFetch(`${API_URL}/inventario/manillas/masivo`, {
         method: 'POST',
@@ -2638,9 +2675,22 @@ async function registrarManillasMasivas(event) {
         cache: 'no-store'
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        alert(data.mensaje || `¡Se crearon exitosamente ${fin - inicio + 1} manillas en el inventario!`);
+        const msgBackend = String(data.mensaje || data.message || '');
+        const backendIndicaYaExistian = /ya exist|duplicad|0 manilla/i.test(msgBackend);
+
+        if (backendIndicaYaExistian && nuevasEsperadas.length === 0) {
+          alert(`⚠️ La(s) manilla(s) del ${inicio} hasta el ${fin} ya estaban creadas.`);
+        } else if (yaExistian.length > 0 && nuevasEsperadas.length > 0) {
+          alert(
+            `✅ Se crearon ${nuevasEsperadas.length} manilla(s) nueva(s). ` +
+            `⚠️ Omitidas por ya existir: ${yaExistian.join(', ')}.`
+          );
+        } else {
+          alert(msgBackend || `¡Se crearon exitosamente ${fin - inicio + 1} manillas en el inventario!`);
+        }
+
         document.getElementById('form-manilla').reset();
         await cargarManillas();
       } else {
