@@ -2209,20 +2209,27 @@ async function cargarOcupantesActuales(reservaId) {
 
       tbody.innerHTML = filaTitular + filasAcomp;
 
-      const resumenEl = document.getElementById('modal-acomp-cupo-resumen');
+     const resumenEl = document.getElementById('modal-acomp-cupo-resumen');
       if (resumenEl && reserva) {
         const room = (allRooms || []).find(
           r => String(r.id ?? r._id) === String(reserva.habitacion_id) ||
                String(r.numero || r.room_number || '').trim().toLowerCase() === String(reserva.habitacion_numero || '').trim().toLowerCase()
         );
         const cap = obtenerCapacidadSugeridaHabitacion(room);
-        const totalActual = (filaTitular ? 1 : 0) + (ocupantes ? ocupantes.length : 0);
+        const acompLista = Array.isArray(ocupantes) ? ocupantes : [];
+        const totalActual = (filaTitular ? 1 : 0) + acompLista.length;
         const excede = totalActual > cap;
+
+        reserva.huespedes_detalle = acompLista;
+        reserva.total_acompanantes = acompLista.length;
+
         resumenEl.innerHTML = `<span class="${excede ? 'cupo-badge cupo-alerta' : 'cupo-badge cupo-ok'}">${excede ? '⚠️' : '👥'} Ocupantes: ${totalActual} / ${cap}</span>`;
+        actualizarEstadoFormularioAcompanantePorCupo(totalActual, cap);
       }
     } else {
       tbody.innerHTML = filaTitular || '<tr><td colspan="6" style="text-align: center; padding: 15px; color: #e53e3e;">No se pudo cargar la lista de acompañantes.</td></tr>';
     }
+
   } catch (err) {
     if (err.message !== 'Sesión expirada') {
       console.error('Error al obtener acompañantes:', err);
@@ -2291,12 +2298,66 @@ function asegurarCamposCompletosNuevoAcompanante() {
   }
 }
 
+function obtenerInfoCupoReserva(reservaId, cantidadAcompBackend = null) {
+  const reserva = (allReservas || []).find(r => String(r.id) === String(reservaId));
+  const room = (allRooms || []).find(
+    r =>
+      (reserva && r.habitacion_id && String(r.id ?? r._id) === String(reserva.habitacion_id)) ||
+      (reserva && r.habitacion_numero && String(r.numero || r.room_number || '').trim().toLowerCase() === String(reserva.habitacion_numero || '').trim().toLowerCase())
+  );
+
+  const capacidadMaxima = obtenerCapacidadSugeridaHabitacion(room);
+  const tieneTitular = reserva ? 1 : 0;
+  const acompCount =
+    typeof cantidadAcompBackend === 'number'
+      ? cantidadAcompBackend
+      : (Array.isArray(reserva?.huespedes_detalle)
+          ? reserva.huespedes_detalle.length
+          : Number(reserva?.total_acompanantes || reserva?.acompanantes_count || 0));
+
+  const totalActual = tieneTitular + Math.max(0, acompCount);
+
+  return {
+    reserva,
+    room,
+    capacidadMaxima,
+    totalActual,
+    cupoLleno: totalActual >= capacidadMaxima
+  };
+}
+
+function actualizarEstadoFormularioAcompanantePorCupo(totalActual, capacidadMaxima) {
+  const form = document.getElementById('form-nuevo-acompanante');
+  if (!form) return;
+
+  const submitBtn = form.querySelector('button[type="submit"], input[type="submit"]');
+  const lleno = totalActual >= capacidadMaxima;
+
+  if (submitBtn) {
+    submitBtn.disabled = lleno;
+    submitBtn.style.opacity = lleno ? '0.5' : '';
+    submitBtn.style.cursor = lleno ? 'not-allowed' : 'pointer';
+    submitBtn.title = lleno
+      ? `Cupo máximo alcanzado (${totalActual}/${capacidadMaxima})`
+      : 'Asignar manilla y registrar acompañante';
+  }
+}
+
 async function guardarNuevoAcompananteExistente(event) {
   event.preventDefault();
   asegurarCamposCompletosNuevoAcompanante();
 
   await ejecutarConBloqueoBoton(event, 'Agregando...', async () => {
     const reserva_id = document.getElementById('acomp-reserva-id').value;
+
+    const infoCupo = obtenerInfoCupoReserva(reserva_id);
+    if (infoCupo.totalActual + 1 > infoCupo.capacidadMaxima) {
+      alert(
+        `No se pueden agregar más acompañantes: este inmueble permite máximo ${infoCupo.capacidadMaxima} ocupantes y ya hay ${infoCupo.totalActual} registrados.`
+      );
+      actualizarEstadoFormularioAcompanantePorCupo(infoCupo.totalActual, infoCupo.capacidadMaxima);
+      return;
+    }
 
     const getVal = (id) => {
       const el = document.getElementById(id);
