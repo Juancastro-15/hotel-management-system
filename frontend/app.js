@@ -1501,13 +1501,19 @@ function procesarEscaneoCedula(textoRaw, target) {
       if (rh) fila.querySelector('.acomp-rh').value = rh;
       if (pais && fila.querySelector('.acomp-pais')) fila.querySelector('.acomp-pais').value = pais;
     }
-  } else if (target === 'nuevo-acomp') {
+
+} else if (target === 'nuevo-acomp') {
+    asegurarCamposCompletosNuevoAcompanante();
+
     if (tipoDoc) seleccionarTipoDoc('add-acomp-tipo-doc', tipoDoc);
     if (doc) setElementValue('add-acomp-doc', doc);
     if (ap1) setElementValue('add-acomp-apellido1', ap1);
     if (ap2) setElementValue('add-acomp-apellido2', ap2);
     if (nom1) setElementValue('add-acomp-nombre1', nom1);
     if (nom2) setElementValue('add-acomp-nombre2', nom2);
+    if (gn) setElementValue('add-acomp-gn', gn);
+    if (fdn) setElementValue('add-acomp-fdn', fdn);
+    if (rh) setElementValue('add-acomp-rh', rh);
     if (pais) setElementValue('add-acomp-pais', pais);
 
     if (fdn && fdn.includes('/')) {
@@ -2098,6 +2104,8 @@ async function abrirModalGestionAcompanantes(reservaId, numeroApto) {
   const formAcomp = document.getElementById('form-nuevo-acompanante');
   if (formAcomp) formAcomp.reset();
 
+asegurarCamposCompletosNuevoAcompanante();
+
   setElementValue('add-acomp-pais', 'COLOMBIA');
   setElementValue('add-acomp-foto-input', '');
 
@@ -2223,8 +2231,70 @@ async function cargarOcupantesActuales(reservaId) {
   }
 }
 
+function calcularEdadDesdeDDMMAAAA(fdnStr) {
+  if (!fdnStr || !fdnStr.includes('/')) return '';
+  const partes = fdnStr.split('/').map(Number);
+  const [dd, mm, yyyy] = partes;
+  if (!dd || !mm || !yyyy || yyyy < 1900 || yyyy > 2100) return '';
+  const hoy = new Date();
+  let edad = hoy.getFullYear() - yyyy;
+  const mesDiff = (hoy.getMonth() + 1) - mm;
+  if (mesDiff < 0 || (mesDiff === 0 && hoy.getDate() < dd)) {
+    edad--;
+  }
+  return edad >= 0 && edad <= 120 ? String(edad) : '';
+}
+
+function asegurarCamposCompletosNuevoAcompanante() {
+  const form = document.getElementById('form-nuevo-acompanante');
+  if (!form || document.getElementById('add-acomp-gn')) return;
+
+  const submitBtn = form.querySelector('button[type="submit"], input[type="submit"]');
+  const extraBox = document.createElement('div');
+  extraBox.id = 'add-acomp-campos-extra';
+  extraBox.style.cssText =
+    'display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-top:10px; margin-bottom:12px; padding:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px;';
+
+  extraBox.innerHTML = `
+    <div>
+      <label style="display:block; font-size:11px; font-weight:bold; color:#334155; margin-bottom:3px;">GN (F/M):</label>
+      <input type="text" id="add-acomp-gn" maxlength="1" placeholder="F/M" style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:4px; text-transform:uppercase; font-size:12px;">
+    </div>
+    <div>
+      <label style="display:block; font-size:11px; font-weight:bold; color:#334155; margin-bottom:3px;">Fecha Nac. (FDN):</label>
+      <input type="text" id="add-acomp-fdn" placeholder="DD/MM/AAAA" style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;">
+    </div>
+    <div>
+      <label style="display:block; font-size:11px; font-weight:bold; color:#334155; margin-bottom:3px;">RH:</label>
+      <input type="text" id="add-acomp-rh" placeholder="O+" style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:4px; text-transform:uppercase; font-size:12px;">
+    </div>
+    <div>
+      <label style="display:block; font-size:11px; font-weight:bold; color:#334155; margin-bottom:3px;">Teléfono:</label>
+      <input type="text" id="add-acomp-tel" placeholder="Teléfono" style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;">
+    </div>
+  `;
+
+  if (submitBtn && submitBtn.parentElement) {
+    submitBtn.parentElement.insertBefore(extraBox, submitBtn);
+  } else {
+    form.appendChild(extraBox);
+  }
+
+  const fdnInput = document.getElementById('add-acomp-fdn');
+  if (fdnInput) {
+    fdnInput.addEventListener('input', () => {
+      const edadCalc = calcularEdadDesdeDDMMAAAA(fdnInput.value.trim());
+      if (edadCalc !== '') {
+        setElementValue('add-acomp-edad', edadCalc);
+      }
+    });
+  }
+}
+
 async function guardarNuevoAcompananteExistente(event) {
   event.preventDefault();
+  asegurarCamposCompletosNuevoAcompanante();
+
   await ejecutarConBloqueoBoton(event, 'Agregando...', async () => {
     const reserva_id = document.getElementById('acomp-reserva-id').value;
 
@@ -2237,6 +2307,9 @@ async function guardarNuevoAcompananteExistente(event) {
     const nom2 = getVal('add-acomp-nombre2').trim();
     const ap1 = getVal('add-acomp-apellido1').trim();
     const ap2 = getVal('add-acomp-apellido2').trim();
+    const fdn = getVal('add-acomp-fdn').trim();
+    const edadIngresada = getVal('add-acomp-edad').trim();
+    const edadFinal = edadIngresada || calcularEdadDesdeDDMMAAAA(fdn);
 
     const payload = {
       tipo_documento: getVal('add-acomp-tipo-doc') || 'CC',
@@ -2248,7 +2321,11 @@ async function guardarNuevoAcompananteExistente(event) {
       apellidos: `${ap1} ${ap2}`.trim(),
       documento: getVal('add-acomp-doc').trim(),
       manilla: getVal('add-acomp-manilla').trim(),
-      edad: getVal('add-acomp-edad'),
+      genero: getVal('add-acomp-gn').trim().toUpperCase() || null,
+      fecha_nacimiento: fdn || null,
+      rh: getVal('add-acomp-rh').trim().toUpperCase() || null,
+      telefono: getVal('add-acomp-tel').trim() || null,
+      edad: edadFinal,
       pais: getVal('add-acomp-pais') || 'COLOMBIA',
       ciudad: getVal('add-acomp-ciudad').trim(),
       foto: getVal('add-acomp-foto-input')
