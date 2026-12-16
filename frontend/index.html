@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sistema de Gestión Inmobiliaria & Hotelera</title>
+ <link rel="icon" type="image/svg+xml" href="logo.svg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -11,8 +12,9 @@
   <!-- Vista 1: Login y Registro -->
   <div id="login-screen" class="screen">
     <div class="login-card">
-      <h1>🏢 Gestión Inmobiliaria & Hotelera</h1>
-      <p style="margin: 0 0 20px 0; color: #64748b; font-size: 13px; font-weight: 500;">Acceso por edificio · Cartagena, Colombia</p>
+      <img src="logo.svg" alt="Logo Gestión Inmobiliaria & Hotelera" style="width: 72px; height: 72px; border-radius: 16px; margin: 0 auto 10px auto; display: block; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);">
+      <h1 style="margin: 0 0 6px 0;">Gestión Inmobiliaria &amp; Hotelera</h1>
+      <p style="margin: 0 0 20px 0; color: #64748b; font-size: 13px; font-weight: 500;">Acceso por edificio</p>
 
       <!-- Formulario de Login -->
       <div id="form-login-container">
@@ -24,9 +26,7 @@
         </form>
         <p id="login-error" class="error-msg" style="text-align: left;"></p>
 
-        <p style="text-align: center; margin-top: 20px; font-size: 13px; color: #475569;">
-          ¿Eres propietario y no tienes cuenta? <a href="#" onclick="toggleAuthView('register')" style="color: #0284c7; text-decoration: none; font-weight: 700;">Regístrate aquí</a>
-        </p>
+      
       </div>
 
       <!-- Formulario de Registro Seguro -->
@@ -62,6 +62,7 @@
       </div>
       <nav>
         <button onclick="showHomePortal()" style="background: rgba(14, 165, 233, 0.16); border-color: rgba(56, 189, 248, 0.35); color: #ffffff; margin-bottom: 14px;">🏠 Inicio / Atajos</button>
+        <button onclick="abrirBusquedaGlobalRapida()" style="background: rgba(255,255,255,0.08); color: #e2e8f0; margin-bottom: 10px;">🔎 Buscar (Ctrl+K)</button>
         <button class="operador-only" onclick="showSection('habitaciones')">🛏️ Habitaciones</button>
         <button onclick="showSection('clientes')">👤 Clientes / Usuarios</button>
         <button class="operador-only" onclick="showSection('reservas')">📅 Reservas & PDFs</button>
@@ -82,9 +83,15 @@
           <p style="margin: 0 0 8px 0; color: var(--ink-muted); font-size: 15px; font-weight: 500;">Sistema de Administración Inmobiliaria & Hotelera</p>
           <p id="live-clock-bar" class="tabular-nums" style="margin: 0 0 18px 0; color: var(--brand-blue); font-size: 12.5px; font-weight: 700; letter-spacing: 0.03em;">🕒 Cargando hora local...</p>
 
-          <div style="margin-bottom: 32px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+          <div style="margin-bottom: 20px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
             <span id="home-building-badge" style="font-size: 12.5px; padding: 6px 16px; border-radius: 999px; background: var(--brand-navy); color: white; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(15, 41, 74, 0.2);">🏢 Edificio</span>
             <span id="home-user-badge" style="font-size: 12.5px; padding: 6px 16px; border-radius: 999px; color: white; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(2, 132, 199, 0.2);"></span>
+          </div>
+
+          <div style="margin-bottom: 28px;">
+            <button type="button" onclick="abrirBusquedaGlobalRapida()" style="background: #f1f5f9; color: #0f172a; border: 1.5px solid #cbd5e1; padding: 9px 18px; border-radius: 10px; cursor: pointer; font-weight: 700; font-size: 13px;">
+              🔎 Búsqueda rápida por apto, cédula, nombre, manilla o boleta (Ctrl+K)
+            </button>
           </div>
 
           <h3 style="color: var(--ink-secondary); font-size: 16px; font-weight: 700; margin-bottom: 24px; border-bottom: 1.5px solid var(--border-light); padding-bottom: 12px;">Selecciona una opción para comenzar</h3>
@@ -167,6 +174,9 @@
           </div>
 
           <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" onclick="abrirBusquedaGlobalRapida()" style="background: #f1f5f9; color: #0f172a; border: 1.5px solid #cbd5e1; padding: 9px 14px; border-radius: 10px; cursor: pointer; font-weight: 700; font-size: 13px;">
+              🔎 Buscar (Ctrl+K)
+            </button>
             <button class="admin-only" onclick="eliminarSeleccionados()" style="background: linear-gradient(135deg, #ef4444, #dc2626); color:white; border:none; padding:9px 14px; border-radius:10px; cursor:pointer; font-weight:700; font-size:13px; box-shadow: 0 4px 12px rgba(220, 38, 38, 0.22);">
               🗑️ Eliminar Seleccionados
             </button>
@@ -223,9 +233,12 @@
 
       <!-- MÓDULO DE CLIENTES / USUARIOS -->
       <section id="sec-clientes" class="module hidden">
-        <header style="margin-bottom: 20px;">
-          <h2 id="users-module-title" style="margin: 0; color: var(--brand-navy); font-weight: 800; letter-spacing: -0.02em;">Gestión de Clientes y Usuarios</h2>
-          <p id="users-module-desc" style="color: var(--ink-muted); margin: 5px 0 0 0; font-size: 14px;">Directorio de clientes, propietarios y usuarios registrados en la plataforma.</p>
+        <header style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div>
+            <h2 id="users-module-title" style="margin: 0; color: var(--brand-navy); font-weight: 800; letter-spacing: -0.02em;">Gestión de Clientes y Usuarios</h2>
+            <p id="users-module-desc" style="color: var(--ink-muted); margin: 5px 0 0 0; font-size: 14px;">Directorio de clientes, propietarios y usuarios registrados en la plataforma.</p>
+          </div>
+          <button type="button" onclick="abrirBusquedaGlobalRapida()" style="background: #f1f5f9; color: #0f172a; border: 1.5px solid #cbd5e1; padding: 9px 14px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔎 Buscar (Ctrl+K)</button>
         </header>
 
         <div id="admin-users-view" class="admin-only">
@@ -274,7 +287,10 @@
             <h2 id="reservas-module-title" style="margin: 0; color: var(--brand-navy); font-weight: 800; letter-spacing: -0.02em;">Gestión de Reservas & Comprobantes</h2>
             <p id="reservas-module-desc" style="color: var(--ink-muted); margin: 5px 0 0 0; font-size: 14px;">Consulta el historial de estancias y descarga los comprobantes oficiales con control de manillas.</p>
           </div>
-          <button onclick="loadHistorialReservas()" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: none; padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔄 Actualizar Historial</button>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" onclick="abrirBusquedaGlobalRapida()" style="background: #f1f5f9; color: #0f172a; border: 1.5px solid #cbd5e1; padding: 9px 14px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔎 Buscar (Ctrl+K)</button>
+            <button onclick="loadHistorialReservas()" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: none; padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔄 Actualizar Historial</button>
+          </div>
         </header>
 
         <table class="data-table">
@@ -377,7 +393,11 @@
             <h2 style="margin: 0; color: var(--brand-navy); font-weight: 800; letter-spacing: -0.02em;">🔎 Consultas Generales</h2>
             <p style="color: var(--ink-muted); margin: 5px 0 0 0; font-size: 14px;">Consulta manillas registradas, asignadas o libres, revisa la ocupación del edificio y filtra alertas de cupo.</p>
           </div>
-          <button type="button" onclick="cargarConsultasGenerales()" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: none; padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔄 Actualizar Consultas</button>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" onclick="abrirBusquedaGlobalRapida()" style="background: #f1f5f9; color: #0f172a; border: 1.5px solid #cbd5e1; padding: 9px 14px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔎 Buscar (Ctrl+K)</button>
+            <button type="button" onclick="reponerManillaPerdida()" style="background: #f59e0b; color: #0f172a; border: none; padding: 9px 14px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔁 Reponer Manilla Perdida</button>
+            <button type="button" onclick="cargarConsultasGenerales()" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: none; padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔄 Actualizar Consultas</button>
+          </div>
         </header>
 
         <!-- KPIs de Ocupación y Cupo -->
@@ -418,6 +438,7 @@
               <small id="cons-manillas-contador" style="color: var(--ink-muted); font-size: 12px;"></small>
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" onclick="reponerManillaPerdida()" style="background: #f59e0b; color: #0f172a; border: none; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px;">🔁 Reponer Perdida</button>
               <button type="button" onclick="limpiarFiltrosConsultaManillas()" style="background: var(--brand-navy); color: white; border: none; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px;">🧹 Limpiar</button>
               <button type="button" onclick="exportarConsultaManillasCSV()" style="background: #059669; color: white; border: none; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px;">📊 Exportar Manillas CSV</button>
             </div>
@@ -518,6 +539,7 @@
             <p style="color: var(--ink-muted); margin: 5px 0 0 0; font-size: 14px;">Control de acceso para personal de mantenimiento, empleados y visitantes temporales.</p>
           </div>
           <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" onclick="abrirBusquedaGlobalRapida()" style="background: #f1f5f9; color: #0f172a; border: 1.5px solid #cbd5e1; padding: 9px 14px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔎 Buscar (Ctrl+K)</button>
             <button onclick="abrirModalRegistroPersonal()" style="background: linear-gradient(135deg, #10b981, #059669); color: white; border: none; padding: 9px 15px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">+ Registrar Personal / Empleado</button>
             <button onclick="abrirModalRegistroVisitante()" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: none; padding: 9px 15px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">+ Registrar Visitante</button>
           </div>
@@ -566,7 +588,10 @@
             <h2 style="margin: 0; color: var(--brand-navy); font-weight: 800; letter-spacing: -0.02em;">📊 Reportes Gerenciales</h2>
             <p style="color: var(--ink-muted); margin: 5px 0 0 0; font-size: 14px;">Resumen operativo de ocupación, correspondencia y movimiento de visitas en el edificio.</p>
           </div>
-          <button onclick="cargarReportesDashboard(); cargarAuditoriaLogs();" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: none; padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔄 Actualizar Reporte</button>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" onclick="abrirBusquedaGlobalRapida()" style="background: #f1f5f9; color: #0f172a; border: 1.5px solid #cbd5e1; padding: 9px 14px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔎 Buscar (Ctrl+K)</button>
+            <button onclick="cargarReportesDashboard(); cargarAuditoriaLogs();" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: none; padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔄 Actualizar Reporte</button>
+          </div>
         </header>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px;">

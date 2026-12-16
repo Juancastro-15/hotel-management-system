@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 366 366" width="366" height="366">
+  <defs>
+    <!-- Fondo degradado carbón grafito a azul pizarra profundo -->
+    <linearGradient id="slateCarbon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090D16" />
+      <stop offset="60%" stop-color="#111C33" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+
+    <!-- Oro rosa/cobre cálido para hospitalidad y acceso -->
+    <linearGradient id="copperGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047" />
+      <stop offset="50%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+
+    <!-- Acento cian/plata suave para acceso digital -->
+    <linearGradient id="iceAccent" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#94A3B8" />
+      <stop offset="100%" stop-color="#F8FAFC" />
+    </linearGradient>
+
+    <!-- Sombra de elevación -->
+    <filter id="cardShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#020617" flood-opacity="0.45" />
+    </filter>
+  </defs>
+
+  <g transform="translate(8, 8)" filter="url(#cardShadow)">
+    <!-- Base cuadrada redondeada moderna -->
+    <rect x="0" y="0" width="350" height="350" rx="72" fill="url(#slateCarbon)" />
+
+    <!-- Anillo / marco geométrico diagonal sutil de fondo -->
+    <circle cx="175" cy="175" r="118" fill="none" stroke="#FFFFFF" stroke-width="1.2" stroke-opacity="0.08" />
+    <circle cx="175" cy="175" r="96" fill="none" stroke="url(#copperGold)" stroke-width="1.2" stroke-dasharray="10 8" stroke-opacity="0.32" />
+
+    <!-- Bloque arquitectónico principal (silueta estilizada de edificio con esquina biselada) -->
+    <path d="M 106 254 L 106 116 C 106 102 115 92 128 92 L 182 92 L 214 124 L 214 254 Z"
+          fill="url(#iceAccent)" />
+
+    <!-- Doblez / fachada superior del edificio -->
+    <path d="M 182 92 L 182 114 C 182 120 186 124 192 124 L 214 124 Z"
+          fill="#64748B" />
+
+    <!-- Torre hotelera alta y esbelta a la derecha -->
+    <rect x="224" y="136" width="34" height="118" rx="8" fill="#E2E8F0" fill-opacity="0.22" stroke="#E2E8F0" stroke-width="1.5" stroke-opacity="0.45" />
+
+    <!-- Ventanas horizontales minimalistas (pisos residenciales/hoteleros) -->
+    <g fill="#111C33" fill-opacity="0.85">
+      <rect x="124" y="114" width="42" height="7" rx="3.5" />
+      <rect x="124" y="131" width="72" height="7" rx="3.5" />
+      <rect x="124" y="148" width="72" height="7" rx="3.5" />
+    </g>
+
+    <!-- Ventanas verticales en la torre hotelera -->
+    <g fill="url(#copperGold)">
+      <rect x="234" y="152" width="5" height="14" rx="2.5" />
+      <rect x="243" y="152" width="5" height="14" rx="2.5" />
+      <rect x="234" y="175" width="5" height="14" rx="2.5" />
+      <rect x="243" y="175" width="5" height="14" rx="2.5" />
+    </g>
+
+    <!-- Portal de acceso / arco de hospitalidad con llave integrada -->
+    <path d="M 134 254 L 134 202 A 26 26 0 0 1 186 202 L 186 254 Z"
+          fill="url(#copperGold)" />
+
+    <!-- Cerradura minimalista en negativo -->
+    <circle cx="160" cy="202" r="7.5" fill="#111C33" />
+    <rect x="157" y="208" width="6" height="22" rx="3" fill="#111C33" />
+
+    <!-- Ondas de acceso inteligente (NFC / Llave digital) en la torre lateral -->
+    <path d="M 231 218 A 14 14 0 0 1 251 218" fill="none" stroke="url(#copperGold)" stroke-width="3" stroke-linecap="round" />
+    <path d="M 235 225 A 8 8 0 0 1 247 225" fill="none" stroke="url(#copperGold)" stroke-width="3" stroke-linecap="round" />
+    <circle cx="241" cy="232" r="2.8" fill="url(#copperGold)" />
+
+    <!-- Línea de base arquitectónica con remate dorado -->
+    <line x1="86" y1="254" x2="268" y2="254" stroke="url(#copperGold)" stroke-width="5" stroke-linecap="round" />
+  </g>
+</svg>
