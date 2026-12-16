@@ -950,11 +950,12 @@ function hayCruceFechas(entradaA, salidaA, desdeFiltro, hastaFiltro) {
 }
 
 
-function obtenerFechaLocalISO() {
-  const ahora = new Date();
-  const y = ahora.getFullYear();
-  const m = String(ahora.getMonth() + 1).padStart(2, '0');
-  const d = String(ahora.getDate()).padStart(2, '0');
+function obtenerFechaLocalISO(fecha = new Date()) {
+  const dObj = fecha instanceof Date ? fecha : new Date(fecha);
+  if (Number.isNaN(dObj.getTime())) return '';
+  const y = dObj.getFullYear();
+  const m = String(dObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dObj.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
@@ -2426,9 +2427,14 @@ async function abrirModalRecepcionCheckIn(roomId, huespedPreReserva = '', fIngre
   setElementValue('checkin-op-apellido1', partesNom[2] || '');
   setElementValue('checkin-op-apellido2', partesNom[3] || '');
 
-  const hoy = new Date().toISOString().split('T')[0];
-  setElementValue('checkin-op-entrada', fIngreso || hoy);
-  setElementValue('checkin-op-salida', fSalida || hoy);
+  const hoy = obtenerFechaLocalISO();
+  const mananaObj = new Date();
+  mananaObj.setDate(mananaObj.getDate() + 1);
+  const manana = obtenerFechaLocalISO(mananaObj);
+  const fIngresoNorm = fIngreso ? String(fIngreso).split('T')[0] : hoy;
+  const fSalidaNorm = fSalida ? String(fSalida).split('T')[0] : manana;
+  setElementValue('checkin-op-entrada', fIngresoNorm);
+  setElementValue('checkin-op-salida', fSalidaNorm);
   setElementValue('checkin-op-documento', '');
   setElementValue('checkin-op-gn', '');
   setElementValue('checkin-op-fdn', '');
@@ -3733,14 +3739,68 @@ async function realizarCheckOut(id) {
   if (!confirm('¿Desea realizar el Check-Out de esta habitación y liberarla?')) return;
 
   try {
+    const roomObj = (allRooms || []).find(r => String(r.id ?? r._id) === String(id));
+    const roomNum = String(roomObj?.numero || roomObj?.room_number || '').trim().toLowerCase();
+
+    // Buscar reserva activa asociada a la habitación para finalizarla si existe
+    let reservasCandidatas = Array.isArray(allReservas) ? allReservas : [];
+    if (!reservasCandidatas.length) {
+      try {
+        const resList = await authFetch(`${API_URL}/reservas?limit=200&_=${Date.now()}`, { cache: 'no-store' });
+        if (resList.ok) {
+          const dataList = await resList.json();
+          reservasCandidatas = Array.isArray(dataList) ? dataList : (dataList.data || dataList.reservas || []);
+          allReservas = reservasCandidatas;
+        }
+      } catch {
+        // Continuar aunque no se pueda consultar el listado previo
+      }
+    }
+
+    const reservaActiva = reservasCandidatas.find(r => {
+      const est = String(r.estado || '').toLowerCase();
+      if (est === 'cancelada' || est === 'finalizada') return false;
+      const matchId = r.habitacion_id && String(r.habitacion_id) === String(id);
+      const matchNum = roomNum && r.habitacion_numero && String(r.habitacion_numero).trim().toLowerCase() === roomNum;
+      return matchId || matchNum;
+    });
+
+    if (reservaActiva && reservaActiva.id) {
+      try {
+        await authFetch(`${API_URL}/reservas/${reservaActiva.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            estado: 'finalizada',
+            fecha_salida: obtenerFechaLocalISO()
+          })
+        });
+      } catch {
+        // No bloquear el check-out de habitación si el endpoint de reserva difiere
+      }
+    }
+
     const res = await authFetch(`${API_URL}/habitaciones/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ estado: 'Disponible' })
+      body: JSON.stringify({
+        estado: 'Disponible',
+        proximo_huesped: null,
+        fecha_ingreso: null,
+        fecha_salida: null
+      })
     });
+
     if (res.ok) {
-      alert('Check-Out realizado con éxito.');
-      loadRooms();
+      loadedSections.delete('reservas');
+      loadedSections.delete('inventario');
+      loadedSections.delete('consultas');
+      await loadRooms();
+      await loadHistorialReservas();
+      if (typeof prepararManillasParaCheckIn === 'function') {
+        await prepararManillasParaCheckIn();
+      }
+      alert('Check-Out realizado con éxito. Habitación liberada.');
     } else {
       alert('No se pudo realizar el Check-Out');
     }
@@ -3821,7 +3881,7 @@ function obtenerReservasFiltradas() {
   const userId = localStorage.getItem('user_id');
   const userEmail = (localStorage.getItem('user_email') || '').toLowerCase();
   const filtroRapidoHoy = document.getElementById('filter-reservas-hoy')?.value || 'todos';
-  const hoy = new Date().toISOString().split('T')[0];
+  const hoy = obtenerFechaLocalISO();
 
   const texto = (document.getElementById('search-reservas-input')?.value || '').trim().toLowerCase();
   const estadoFiltro = (document.getElementById('filter-reservas-estado')?.value || 'todos').toLowerCase();
@@ -4078,7 +4138,7 @@ const filtrarHabitaciones = debounce(() => {
   const texto = (document.getElementById('search-input')?.value || '').toLowerCase();
 
   if (estadoFiltro === 'llegada_hoy' || estadoFiltro === 'salida_hoy') {
-    const hoy = new Date().toISOString().split('T')[0];
+    const hoy = obtenerFechaLocalISO();
     const filteredHoy = allRooms.filter(room => {
       const numero = (room.numero || room.room_number || '').toLowerCase();
       const nombres = (room.nombres_propietario || '').toLowerCase();
