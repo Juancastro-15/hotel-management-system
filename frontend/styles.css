@@ -107,6 +107,11 @@ body {
 #rep-kpi-paquetes,
 #rep-kpi-visitas-activas,
 #rep-kpi-total-visitas,
+#cons-kpi-ocupacion,
+#cons-kpi-disponibles,
+#cons-kpi-reservados,
+#cons-kpi-huespedes,
+#cons-kpi-alertas-cupo,
 .data-table td {
   font-variant-numeric: tabular-nums;
 }
@@ -345,8 +350,54 @@ body {
 
 /* Tarjetas KPI y Filtros */
 [id^="kpi-"],
-[id^="rep-kpi-"] {
+[id^="rep-kpi-"],
+[id^="cons-kpi-"] {
   transition: transform 0.22s var(--ease-spring), color 0.2s ease;
+}
+
+/* ================= CONSULTAS GENERALES ================= */
+.consultas-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+  background: var(--surface-subtle);
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-light);
+}
+
+.consultas-filter-bar input:focus,
+.consultas-filter-bar select:focus {
+  outline: none;
+  border-color: var(--brand-blue) !important;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
+}
+
+.manilla-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.manilla-libre {
+  background-color: var(--emerald-soft);
+  color: #065f46;
+}
+
+.manilla-asignada {
+  background-color: #e0f2fe;
+  color: #0369a1;
+}
+
+#consultas-sugerencias-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* ================= TABLAS ================= */
@@ -364,7 +415,7 @@ body {
 
 .data-table th,
 .data-table td {
-  padding: 12px 15px;
+  padding: 13px 16px;
   text-align: left;
   border-bottom: 1px solid #edf2f7;
   vertical-align: middle;

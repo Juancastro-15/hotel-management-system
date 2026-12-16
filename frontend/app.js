@@ -13,6 +13,7 @@ let inventarioManillasCache = [];
 let manillasDetalleCache = [];
 let asignacionesManillasMap = new Map();
 let pestanaVisitasActiva = 'todos';
+let filtroRapidoConsultas = 'todos';
 let loadedSections = new Set();
 let isHandlingSessionExpiry = false;
 let keepAliveIntervalId = null;
@@ -455,6 +456,8 @@ function showSection(section, forceRefresh = false) {
     } else {
       filtrarHistorialReservas();
     }
+  } else if (section === 'consultas') {
+    cargarConsultasGenerales(forceRefresh);
   } else if (section === 'inventario') {
     if (!alreadyLoaded || forceRefresh) {
       cargarInventario();
@@ -529,6 +532,320 @@ function applyRolePermissions() {
   }
 
   asegurarAccesoPropietarioPortal();
+}
+
+// --- MÓDULO DE CONSULTAS GENERALES ---
+
+async function cargarConsultasGenerales(forceRefresh = false) {
+  const edificioId = localStorage.getItem('edificio_id');
+  const promises = [];
+
+  if (forceRefresh || !allRooms || allRooms.length === 0) {
+    const qp = new URLSearchParams({ limit: '500' });
+    if (edificioId) qp.set('edificio_id', edificioId);
+    promises.push(
+      authFetch(`${API_URL}/habitaciones?${qp.toString()}&_=${Date.now()}`, { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (!data) return;
+          let rooms = Array.isArray(data) ? data : (data.habitaciones || data.data || []);
+          if (edificioId) {
+            rooms = rooms.filter(rm => String(rm.edificio_id ?? '') === String(edificioId));
+          }
+          allRooms = rooms;
+        })
+        .catch(() => {})
+    );
+  }
+
+  if (forceRefresh || !allReservas || allReservas.length === 0) {
+    promises.push(
+      authFetch(`${API_URL}/reservas?limit=300&_=${Date.now()}`, { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (!data) return;
+          allReservas = Array.isArray(data) ? data : (data.data || data.reservas || []);
+        })
+        .catch(() => {})
+    );
+  }
+
+  if (forceRefresh || !inventarioManillasCache || inventarioManillasCache.length === 0) {
+    promises.push(
+      authFetch(`${API_URL}/inventario/manillas?_=${Date.now()}`, { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (Array.isArray(data)) {
+            inventarioManillasCache = data;
+          }
+        })
+        .catch(() => {})
+    );
+  }
+
+  if (promises.length > 0) {
+    await Promise.all(promises);
+  }
+
+  loadedSections.add('consultas');
+  renderConsultasGenerales();
+}
+
+function setFiltroRapidoConsultas(tipo) {
+  filtroRapidoConsultas = tipo || 'todos';
+  renderConsultasGenerales();
+}
+
+function limpiarFiltrosConsultas() {
+  filtroRapidoConsultas = 'todos';
+  setElementValue('cons-buscar-texto', '');
+  setElementValue('cons-filtro-estado', 'todos');
+  setElementValue('cons-filtro-huespedes', '');
+  setElementValue('cons-fecha-desde', '');
+  setElementValue('cons-fecha-hasta', '');
+  renderConsultasGenerales();
+}
+
+function obtenerReservaActivaParaHabitacion(room) {
+  const rId = String(room.id ?? room._id ?? '');
+  const rNum = String(room.numero || room.room_number || '').trim().toLowerCase();
+
+  return (allReservas || []).find(res => {
+    const est = String(res.estado || '').toLowerCase();
+    if (est === 'cancelada' || est === 'finalizada') return false;
+    const matchId = rId && res.habitacion_id && String(res.habitacion_id) === rId;
+    const matchNum = rNum && res.habitacion_numero && String(res.habitacion_numero).trim().toLowerCase() === rNum;
+    return matchId || matchNum;
+  }) || null;
+}
+
+function obtenerManillasAsignadasHabitacion(room, reservaActiva) {
+  const codigos = new Set();
+
+  if (reservaActiva?.manilla_titular) {
+    codigos.add(String(reservaActiva.manilla_titular).trim());
+  }
+
+  if (Array.isArray(reservaActiva?.huespedes_detalle)) {
+    reservaActiva.huespedes_detalle.forEach(a => {
+      const m = a.codigo_manilla || a.manilla;
+      if (m) codigos.add(String(m).trim());
+    });
+  }
+
+  if (codigos.size === 0 && (asignacionesManillasMap instanceof Map) && asignacionesManillasMap.size > 0) {
+    const numApto = String(room.numero || room.room_number || '').trim().toLowerCase();
+    const rId = String(room.id ?? room._id ?? '');
+    asignacionesManillasMap.forEach((info, cod) => {
+      const infoApto = String(info.apartamento || '').trim().toLowerCase();
+      if ((numApto && infoApto === numApto) || (rId && String(info.reservaId) === String(reservaActiva?.id || ''))) {
+        codigos.add(String(cod).trim());
+      }
+    });
+  }
+
+  return Array.from(codigos).filter(Boolean);
+}
+
+function hayCruceFechas(entradaA, salidaA, desdeFiltro, hastaFiltro) {
+  if (!desdeFiltro && !hastaFiltro) return true;
+  const fIni = entradaA ? String(entradaA).split('T')[0] : '';
+  const fFin = salidaA ? String(salidaA).split('T')[0] : '';
+  if (!fIni && !fFin) return false;
+
+  const startA = fIni || fFin;
+  const endA = fFin || fIni;
+  const startB = desdeFiltro || '0000-01-01';
+  const endB = hastaFiltro || '9999-12-31';
+
+  return startA <= endB && endA >= startB;
+}
+
+function renderConsultasGenerales() {
+  const tbody = document.getElementById('consultas-tabla-body');
+  const sugBox = document.getElementById('consultas-sugerencias-box');
+  if (!tbody) return;
+
+  const texto = (document.getElementById('cons-buscar-texto')?.value || '').trim().toLowerCase();
+  const estadoSel = (document.getElementById('cons-filtro-estado')?.value || 'todos').toLowerCase();
+  const huespedesMin = parseInt(document.getElementById('cons-filtro-huespedes')?.value || '', 10);
+  const fechaDesde = document.getElementById('cons-fecha-desde')?.value || '';
+  const fechaHasta = document.getElementById('cons-fecha-hasta')?.value || '';
+
+  const hoy = new Date().toISOString().split('T')[0];
+
+  const enriquecidas = (allRooms || []).map(room => {
+    const estadoRaw = String(room.estado || room.status || 'Disponible').trim();
+    const estadoLower = estadoRaw.toLowerCase();
+    const reserva = obtenerReservaActivaParaHabitacion(room);
+    const manillasAsig = obtenerManillasAsignadasHabitacion(room, reserva);
+    const capMax = obtenerCapacidadSugeridaHabitacion(room);
+    const ocupActual = obtenerOcupantesActualesHabitacion(room);
+    const cupoDisponible = Math.max(0, capMax - ocupActual);
+
+    const titular = reserva?.cliente_nombre || reserva?.huesped_nombre || room.proximo_huesped || '';
+    const documento = reserva?.cliente_documento || reserva?.documento || '';
+    const propietario = [room.nombres_propietario, room.apellidos_propietario].filter(Boolean).join(' ').trim();
+    const fEntrada = reserva?.fecha_entrada || room.fecha_ingreso || room.fecha_inicio || '';
+    const fSalida = reserva?.fecha_salida || room.fecha_salida || room.fecha_fin || '';
+
+    return {
+      room,
+      id: room.id ?? room._id,
+      numero: String(room.numero || room.room_number || 'S/N'),
+      tipo: String(room.tipo || room.type || 'Apartamento'),
+      estadoRaw,
+      estadoLower,
+      reserva,
+      manillasAsig,
+      capMax,
+      ocupActual,
+      cupoDisponible,
+      titular,
+      documento,
+      propietario,
+      fEntrada,
+      fSalida
+    };
+  });
+
+  // KPIs globales del edificio
+  const totalRooms = enriquecidas.length;
+  const ocupadasCount = enriquecidas.filter(x => x.estadoLower === 'ocupada').length;
+  const disponiblesCount = enriquecidas.filter(x => x.estadoLower === 'disponible').length;
+  const reservadosCount = enriquecidas.filter(x => x.estadoLower.includes('reservado') || x.estadoLower.includes('por llegar')).length;
+  const totalHuespedes = enriquecidas.reduce((acc, x) => acc + x.ocupActual, 0);
+  const alertasCupo = enriquecidas.filter(x => x.ocupActual > x.capMax).length;
+  const pctOcupacion = totalRooms > 0 ? Math.round((ocupadasCount / totalRooms) * 100) : 0;
+
+  setElementText('cons-kpi-ocupacion', `${pctOcupacion}%`);
+  setElementText('cons-kpi-disponibles', disponiblesCount);
+  setElementText('cons-kpi-reservados', reservadosCount);
+  setElementText('cons-kpi-huespedes', totalHuespedes);
+  setElementText('cons-kpi-alertas-cupo', alertasCupo);
+
+  const filtradas = enriquecidas.filter(item => {
+    if (filtroRapidoConsultas === 'disponible' && item.estadoLower !== 'disponible') return false;
+    if (filtroRapidoConsultas === 'ocupada' && item.estadoLower !== 'ocupada') return false;
+    if (filtroRapidoConsultas === 'reservado' && !(item.estadoLower.includes('reservado') || item.estadoLower.includes('por llegar'))) return false;
+    if (filtroRapidoConsultas === 'llegada_hoy' && String(item.fEntrada).split('T')[0] !== hoy) return false;
+    if (filtroRapidoConsultas === 'salida_hoy' && String(item.fSalida).split('T')[0] !== hoy) return false;
+    if (filtroRapidoConsultas === 'alerta_cupo' && item.ocupActual <= item.capMax) return false;
+
+    if (estadoSel !== 'todos') {
+      if (estadoSel === 'reservado') {
+        if (!(item.estadoLower.includes('reservado') || item.estadoLower.includes('por llegar'))) return false;
+      } else if (!item.estadoLower.includes(estadoSel)) {
+        return false;
+      }
+    }
+
+    if (!Number.isNaN(huespedesMin) && huespedesMin > 0) {
+      const esLibre = item.estadoLower === 'disponible';
+      const capacidadUtil = esLibre ? item.capMax : item.cupoDisponible;
+      if (capacidadUtil < huespedesMin) return false;
+    }
+
+    if (!hayCruceFechas(item.fEntrada, item.fSalida, fechaDesde, fechaHasta)) {
+      return false;
+    }
+
+    if (texto) {
+      const matchApto = item.numero.toLowerCase().includes(texto);
+      const matchTitular = item.titular.toLowerCase().includes(texto);
+      const matchDoc = item.documento.toLowerCase().includes(texto);
+      const matchProp = item.propietario.toLowerCase().includes(texto);
+      const matchManilla = item.manillasAsig.some(m => m.toLowerCase().includes(texto));
+      if (!matchApto && !matchTitular && !matchDoc && !matchProp && !matchManilla) return false;
+    }
+
+    return true;
+  });
+
+  // Sugerencias rápidas para recepción
+  if (sugBox) {
+    const sugerencias = [];
+    const libresAptos = enriquecidas
+      .filter(x => x.estadoLower === 'disponible' && (Number.isNaN(huespedesMin) || x.capMax >= huespedesMin))
+      .slice(0, 4);
+
+    if (libresAptos.length > 0) {
+      const listaAptos = libresAptos.map(a => `<strong>Apto ${escapeHtml(a.numero)}</strong> (${a.capMax} pax)`).join(' · ');
+      sugerencias.push(`✅ <strong>Aptos disponibles sugeridos:</strong> ${listaAptos}`);
+    }
+
+    const libresManillas = (inventarioManillasCache || [])
+      .filter(m => String(m.estado || 'libre').toLowerCase() === 'libre')
+      .map(m => String(m.codigo_manilla))
+      .sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
+      .slice(0, 6);
+
+    if (libresManillas.length > 0) {
+      sugerencias.push(`📿 <strong>Próximas manillas libres:</strong> ${libresManillas.map(c => `#${escapeHtml(c)}`).join(', ')}`);
+    }
+
+    if (alertasCupo > 0) {
+      const excedidos = enriquecidas
+        .filter(x => x.ocupActual > x.capMax)
+        .map(x => `Apto ${escapeHtml(x.numero)} (${x.ocupActual}/${x.capMax})`)
+        .join(', ');
+      sugerencias.push(`⚠️ <strong>Cupo excedido:</strong> ${excedidos}`);
+    }
+
+    sugBox.innerHTML = sugerencias.length > 0
+      ? sugerencias.map(s => `<div style="padding:8px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:12.5px;">${s}</div>`).join('')
+      : '<div style="padding:8px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:12.5px; color:#64748b;">Sin alertas o sugerencias destacadas para los filtros actuales.</div>';
+  }
+
+  if (filtradas.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:22px; color:#64748b;">No hay resultados que coincidan con la consulta.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtradas.map(item => {
+    const supera = item.ocupActual > item.capMax;
+    const badgeEst = item.estadoLower === 'disponible'
+      ? '<span class="status status-disponible">Disponible</span>'
+      : item.estadoLower === 'ocupada'
+        ? '<span class="status status-ocupada">Ocupada</span>'
+        : `<span class="status" style="background:#e0f2fe; color:#0369a1;">${escapeHtml(item.estadoRaw)}</span>`;
+
+    const estManilla = item.manillasAsig.length > 0
+      ? `<span class="manilla-badge manilla-asignada">📿 ${escapeHtml(item.manillasAsig.map(m => '#' + m).join(', '))}</span>`
+      : '<span class="manilla-badge manilla-libre">Sin asignar</span>';
+
+    const fechasTxt = (item.fEntrada || item.fSalida)
+      ? `<small>${escapeHtml(String(item.fEntrada || 'N/A').split('T')[0])} ➔ ${escapeHtml(String(item.fSalida || 'N/A').split('T')[0])}</small>`
+      : '<small style="color:#64748b;">—</small>';
+
+    const responsableTxt = item.titular
+      ? `<strong>${escapeHtml(item.titular)}</strong>${item.documento ? `<br><small style="color:#64748b;">Doc: ${escapeHtml(item.documento)}</small>` : ''}`
+      : (item.propietario
+          ? `<span style="color:#334155;">Prop: ${escapeHtml(item.propietario)}</span>`
+          : '<span style="color:#64748b;">Administración</span>');
+
+    const accionesHtml = item.estadoLower === 'disponible'
+      ? `<button class="btn-checkin" onclick="realizarCheckIn('${escapeJs(item.id)}')">Check-In</button>`
+      : (item.reserva
+          ? `<button type="button" onclick="abrirModalGestionAcompanantes('${escapeJs(item.reserva.id)}', '${escapeJs(item.numero)}')" style="background:${PALETA_PANEL.primario}; color:#fff; border:none; padding:6px 10px; border-radius:6px; cursor:pointer; font-size:11px; font-weight:bold;">👥 Ver / Manillas</button>`
+          : `<button type="button" onclick="showSection('habitaciones')" style="background:#e2e8f0; color:#0f172a; border:none; padding:6px 10px; border-radius:6px; cursor:pointer; font-size:11px; font-weight:bold;">Ver Apto</button>`);
+
+    return `
+      <tr>
+        <td><strong>Apto ${escapeHtml(item.numero)}</strong><br><small style="color:#64748b;">${escapeHtml(item.tipo)}</small></td>
+        <td>${badgeEst}</td>
+        <td>${responsableTxt}</td>
+        <td>
+          <span class="${supera ? 'cupo-badge cupo-alerta' : 'cupo-badge cupo-ok'}" style="margin-top:0;">
+            ${item.ocupActual} / ${item.capMax} pax
+          </span>
+        </td>
+        <td>${estManilla}</td>
+        <td>${fechasTxt}</td>
+        <td>${accionesHtml}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
 // --- MÓDULO DE CLIENTES / USUARIOS / PERFIL ---
@@ -2881,56 +3198,6 @@ async function construirMapaAsignacionesManillas(manillasLista = []) {
   return mapa;
 }
 
-function asegurarBarraFiltrosManillas() {
-  const tbody = document.getElementById('lista-manillas');
-  if (!tbody) return;
-  const tabla = tbody.closest('table');
-  if (!tabla || document.getElementById('manillas-filter-bar')) return;
-
-  const bar = document.createElement('div');
-  bar.id = 'manillas-filter-bar';
-  bar.style.cssText =
-    `display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-bottom:10px; padding:10px; background:${PALETA_PANEL.superficie}; border:1px solid ${PALETA_PANEL.borde}; border-radius:6px; align-items:end;`;
-
-  bar.innerHTML = `
-    <div>
-      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Buscar (# / Persona / Apto):</label>
-      <input type="text" id="filtro-manilla-texto" placeholder="Ej. 105, Juan, 102..." oninput="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
-    </div>
-    <div>
-      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Consecutivo Desde:</label>
-      <input type="number" id="filtro-manilla-desde" placeholder="Ej. 100" oninput="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
-    </div>
-    <div>
-      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Consecutivo Hasta:</label>
-      <input type="number" id="filtro-manilla-hasta" placeholder="Ej. 120" oninput="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
-    </div>
-    <div>
-      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Fecha Desde:</label>
-      <input type="date" id="filtro-manilla-fecha-desde" onchange="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
-    </div>
-    <div>
-      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Fecha Hasta:</label>
-      <input type="date" id="filtro-manilla-fecha-hasta" onchange="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
-    </div>
-    <div>
-      <label style="display:block; font-size:11px; font-weight:bold; color:${PALETA_PANEL.primario}; margin-bottom:3px;">Estado:</label>
-      <select id="filtro-manilla-estado" onchange="filtrarTablaManillas()" style="width:100%; padding:6px 8px; border:1px solid ${PALETA_PANEL.borde}; border-radius:4px; font-size:12px;">
-        <option value="todas">Todas</option>
-        <option value="libre">Libres</option>
-        <option value="asignada">Asignadas</option>
-      </select>
-    </div>
-    <div style="display:flex; gap:6px;">
-      <button type="button" onclick="limpiarFiltrosManillas()" style="background:${PALETA_PANEL.primario}; color:white; border:none; padding:7px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; width:100%;">
-        🧹 Limpiar
-      </button>
-    </div>
-  `;
-
-  tabla.parentNode.insertBefore(bar, tabla);
-}
-
 function limpiarFiltrosManillas() {
   setElementValue('filtro-manilla-texto', '');
   setElementValue('filtro-manilla-desde', '');
@@ -2989,8 +3256,8 @@ function filtrarTablaManillas() {
     const estadoLower = (m.estado || 'libre').toLowerCase();
     const esAsignada = estadoLower === 'asignada' || estadoLower === 'ocupada';
     const estadoBadge = esAsignada
-      ? `<span style="background:${PALETA_PANEL.acento}; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Asignada</span>`
-      : `<span style="background:${PALETA_PANEL.exito}; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;">Libre</span>`;
+      ? `<span class="manilla-badge manilla-asignada">Asignada</span>`
+      : `<span class="manilla-badge manilla-libre">Libre</span>`;
 
     const asig = asignacionesManillasMap.get(normalizarCodigoManilla(m.codigo_manilla));
     const asignadoHtml = asig
@@ -3021,8 +3288,6 @@ async function cargarManillas() {
   const tbody = document.getElementById('lista-manillas');
   if (!tbody) return;
 
-  asegurarBarraFiltrosManillas();
-
   try {
     const res = await authFetch(`${API_URL}/inventario/manillas?_=${Date.now()}`, {
       cache: 'no-store'
@@ -3031,6 +3296,7 @@ async function cargarManillas() {
     if (res.ok) {
       const data = await res.json();
       manillasDetalleCache = Array.isArray(data) ? data : [];
+      inventarioManillasCache = manillasDetalleCache;
 
       if (manillasDetalleCache.length === 0) {
         tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #666; padding: 15px;">No hay manillas registradas.</td></tr>`;

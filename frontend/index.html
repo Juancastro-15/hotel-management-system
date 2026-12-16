@@ -66,7 +66,8 @@
         <button onclick="showSection('clientes')">👤 Clientes / Usuarios</button>
         <button class="operador-only" onclick="showSection('reservas')">📅 Reservas & PDFs</button>
         <button class="operador-only" onclick="showSection('visitas')">👮 Visitas & Personal</button>
-        <button class="admin-only" onclick="showSection('inventario')">📦 Control de Inventario</button>
+        <button class="admin-only" onclick="showSection('inventario')">📦 Registro de Inventario</button>
+        <button class="operador-only" onclick="showSection('consultas')">🔎 Consultas Generales</button>
         <button class="operador-only" onclick="showSection('reportes')">📊 Reportes Gerenciales</button>
         <button onclick="logout()" class="btn-logout">🚪 Cerrar Sesión</button>
       </nav>
@@ -116,14 +117,20 @@
 
             <div class="admin-only" onclick="showSection('inventario')" style="background: #ffffff; border: 1.5px solid var(--border-light); border-radius: 14px; padding: 24px 20px; cursor: pointer; box-shadow: var(--shadow-sm);">
               <div style="font-size: 38px; margin-bottom: 10px;">📦</div>
-              <h4 style="margin: 0 0 8px 0; color: var(--ink-primary); font-size: 17px; font-weight: 700;">Inventario</h4>
-              <p style="margin: 0; color: var(--ink-muted); font-size: 12.5px; line-height: 1.45;">Registro masivo de boletas y manillas</p>
+              <h4 style="margin: 0 0 8px 0; color: var(--ink-primary); font-size: 17px; font-weight: 700;">Registro de Inventario</h4>
+              <p style="margin: 0; color: var(--ink-muted); font-size: 12.5px; line-height: 1.45;">Carga masiva de boletas por rango y manillas</p>
+            </div>
+
+            <div class="operador-only" onclick="showSection('consultas')" style="background: #ffffff; border: 1.5px solid var(--border-light); border-radius: 14px; padding: 24px 20px; cursor: pointer; box-shadow: var(--shadow-sm);">
+              <div style="font-size: 38px; margin-bottom: 10px;">🔎</div>
+              <h4 style="margin: 0 0 8px 0; color: var(--ink-primary); font-size: 17px; font-weight: 700;">Consultas Generales</h4>
+              <p style="margin: 0; color: var(--ink-muted); font-size: 12.5px; line-height: 1.45;">Consulta de manillas asignadas/libres, ocupación y alertas</p>
             </div>
 
             <div class="operador-only" onclick="showSection('reportes')" style="background: #ffffff; border: 1.5px solid var(--border-light); border-radius: 14px; padding: 24px 20px; cursor: pointer; box-shadow: var(--shadow-sm);">
               <div style="font-size: 38px; margin-bottom: 10px;">📊</div>
               <h4 style="margin: 0 0 8px 0; color: var(--ink-primary); font-size: 17px; font-weight: 700;">Reportes</h4>
-              <p style="margin: 0; color: var(--ink-muted); font-size: 12.5px; line-height: 1.45;">Indicadores operativos de ocupación y visitas</p>
+              <p style="margin: 0; color: var(--ink-muted); font-size: 12.5px; line-height: 1.45;">Indicadores operativos de ocupación, visitas y auditoría</p>
             </div>
 
             <div id="portal-card-propietario-rooms" onclick="showSection('habitaciones', true)" style="display: none; background: #ffffff; border: 1.5px solid var(--border-light); border-radius: 14px; padding: 24px 20px; cursor: pointer; box-shadow: var(--shadow-sm);">
@@ -287,14 +294,17 @@
         </table>
       </section>
 
-      <!-- REGISTRO MASIVO POR RANGOS EN INVENTARIO -->
+      <!-- REGISTRO OPERATIVO DE INVENTARIO (SOLO CARGA POR RANGOS + BOLETAS) -->
       <section id="sec-inventario" class="module hidden admin-only">
         <header style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
           <div>
-            <h2 style="margin: 0; color: var(--brand-navy); font-weight: 800; letter-spacing: -0.02em;">Gestión de Inventario y Accesos (Masivo)</h2>
-            <p style="color: var(--ink-muted); margin: 5px 0 0 0; font-size: 14px;">Registra boletas y manillas por rangos individuales o consecutivos para un apartamento.</p>
+            <h2 style="margin: 0; color: var(--brand-navy); font-weight: 800; letter-spacing: -0.02em;">📦 Registro de Inventario (Boletas y Manillas)</h2>
+            <p style="color: var(--ink-muted); margin: 5px 0 0 0; font-size: 14px;">Carga rangos de boletas por apartamento y manillas al inventario. Para buscar o filtrar manillas usa <strong>Consultas Generales</strong>.</p>
           </div>
-          <button onclick="cargarInventario()" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: none; padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔄 Actualizar Inventario</button>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" onclick="showSection('consultas', true)" style="background: var(--brand-navy); color: white; border: none; padding: 9px 15px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔎 Ir a Consultas Generales</button>
+            <button type="button" onclick="cargarInventario()" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: none; padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔄 Actualizar Inventario</button>
+          </div>
         </header>
 
         <div style="display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 28px;">
@@ -343,39 +353,160 @@
 
         </div>
 
-        <div style="display: flex; gap: 20px; flex-wrap: wrap;">
-          <div style="flex: 1; min-width: 300px; background: var(--surface); padding: 18px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light);">
-            <h4 style="margin-top: 0; color: var(--brand-navy); font-weight: 700;">🎟️ Boletas Registradas</h4>
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th># Boleta</th>
-                  <th>Apto / Habitación</th>
-                  <th>Estado</th>
-                </tr>
-              </thead>
-              <tbody id="lista-boletas">
-                <tr><td colspan="3" style="text-align: center; color: #64748b;">Cargando boletas...</td></tr>
-              </tbody>
-            </table>
+        <div style="background: var(--surface); padding: 18px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light);">
+          <h4 style="margin-top: 0; color: var(--brand-navy); font-weight: 700;">🎟️ Boletas Registradas</h4>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th># Boleta</th>
+                <th>Apto / Habitación</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody id="lista-boletas">
+              <tr><td colspan="3" style="text-align: center; color: #64748b;">Cargando boletas...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- MÓDULO DE CONSULTAS GENERALES: MANILLAS ASIGNADAS/LIBRES + OCUPACIÓN + RESUMEN -->
+      <section id="sec-consultas" class="module hidden operador-only">
+        <header style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div>
+            <h2 style="margin: 0; color: var(--brand-navy); font-weight: 800; letter-spacing: -0.02em;">🔎 Consultas Generales</h2>
+            <p style="color: var(--ink-muted); margin: 5px 0 0 0; font-size: 14px;">Consulta manillas registradas, asignadas o libres, revisa la ocupación del edificio y filtra alertas de cupo.</p>
+          </div>
+          <button type="button" onclick="cargarConsultasGenerales()" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; border: none; padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;">🔄 Actualizar Consultas</button>
+        </header>
+
+        <!-- KPIs de Ocupación y Cupo -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 14px; margin-bottom: 18px;">
+          <div style="background: var(--surface); padding: 16px 18px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light); border-left: 4px solid #f59e0b;">
+            <span style="font-size: 11px; color: var(--ink-muted); font-weight: 700; letter-spacing: 0.04em;">OCUPACIÓN ACTUAL</span>
+            <h3 id="cons-kpi-ocupacion" class="tabular-nums" style="margin: 6px 0 0 0; font-size: 22px; font-weight: 800; color: #d97706;">0% (0/0)</h3>
+          </div>
+          <div style="background: var(--surface); padding: 16px 18px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light); border-left: 4px solid #10b981;">
+            <span style="font-size: 11px; color: var(--ink-muted); font-weight: 700; letter-spacing: 0.04em;">DISPONIBLES</span>
+            <h3 id="cons-kpi-disponibles" class="tabular-nums" style="margin: 6px 0 0 0; font-size: 22px; font-weight: 800; color: #059669;">0</h3>
+          </div>
+          <div style="background: var(--surface); padding: 16px 18px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light); border-left: 4px solid #0284c7;">
+            <span style="font-size: 11px; color: var(--ink-muted); font-weight: 700; letter-spacing: 0.04em;">RESERVADOS / POR LLEGAR</span>
+            <h3 id="cons-kpi-reservados" class="tabular-nums" style="margin: 6px 0 0 0; font-size: 22px; font-weight: 800; color: #0284c7;">0</h3>
+          </div>
+          <div style="background: var(--surface); padding: 16px 18px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light); border-left: 4px solid #0f294a;">
+            <span style="font-size: 11px; color: var(--ink-muted); font-weight: 700; letter-spacing: 0.04em;">HUÉSPEDES ACTIVOS</span>
+            <h3 id="cons-kpi-huespedes" class="tabular-nums" style="margin: 6px 0 0 0; font-size: 22px; font-weight: 800; color: var(--brand-navy);">0</h3>
+          </div>
+          <div style="background: var(--surface); padding: 16px 18px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light); border-left: 4px solid #dc2626;">
+            <span style="font-size: 11px; color: var(--ink-muted); font-weight: 700; letter-spacing: 0.04em;">ALERTAS DE CUPO</span>
+            <h3 id="cons-kpi-alertas-cupo" class="tabular-nums" style="margin: 6px 0 0 0; font-size: 22px; font-weight: 800; color: #dc2626;">0</h3>
+          </div>
+        </div>
+
+        <!-- Resumen Operativo Sugerido -->
+        <div style="background: var(--surface); padding: 16px 18px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light); margin-bottom: 22px;">
+          <h4 style="margin: 0 0 10px 0; color: var(--brand-navy); font-size: 14px; font-weight: 800;">⚡ Resumen Operativo Sugerido</h4>
+          <div id="consultas-sugerencias-box"></div>
+        </div>
+
+        <!-- Bloque 1: Consulta y Filtración de Manillas -->
+        <div style="background: var(--surface); padding: 20px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light); margin-bottom: 24px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+            <div>
+              <h3 style="margin: 0; color: var(--brand-navy); font-size: 16px; font-weight: 800;">📿 Consulta de Manillas (Asignadas, Libres y Registradas)</h3>
+              <small id="cons-manillas-contador" style="color: var(--ink-muted); font-size: 12px;"></small>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" onclick="limpiarFiltrosConsultaManillas()" style="background: var(--brand-navy); color: white; border: none; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px;">🧹 Limpiar</button>
+              <button type="button" onclick="exportarConsultaManillasCSV()" style="background: #059669; color: white; border: none; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px;">📊 Exportar Manillas CSV</button>
+            </div>
           </div>
 
-          <div style="flex: 1.6; min-width: 340px; background: var(--surface); padding: 18px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light);">
-            <h4 style="margin-top: 0; color: var(--brand-navy); font-weight: 700;">📿 Manillas Registradas</h4>
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Código Manilla</th>
-                  <th>Estado</th>
-                  <th>Asignada a / Ubicación</th>
-                  <th>Fecha / Estancia</th>
-                </tr>
-              </thead>
-              <tbody id="lista-manillas">
-                <tr><td colspan="4" style="text-align: center; color: #64748b;">Cargando manillas...</td></tr>
-              </tbody>
-            </table>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; background: var(--surface-subtle); padding: 12px; border-radius: 10px; border: 1px solid var(--border-light);">
+            <div>
+              <label style="display:block; font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">Buscar (# / Persona / Doc / Apto):</label>
+              <input type="text" id="cons-filtro-manilla-texto" oninput="filtrarConsultaManillas()" placeholder="Ej. 5001, Juan, 102..." style="width:100%; padding:7px 9px; border:1px solid var(--border-strong); border-radius:6px; font-size:12.5px; background:white;">
+            </div>
+            <div>
+              <label style="display:block; font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">Consecutivo Desde:</label>
+              <input type="number" id="cons-filtro-manilla-desde" oninput="filtrarConsultaManillas()" placeholder="Ej. 5001" style="width:100%; padding:7px 9px; border:1px solid var(--border-strong); border-radius:6px; font-size:12.5px; background:white;">
+            </div>
+            <div>
+              <label style="display:block; font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">Consecutivo Hasta:</label>
+              <input type="number" id="cons-filtro-manilla-hasta" oninput="filtrarConsultaManillas()" placeholder="Ej. 5020" style="width:100%; padding:7px 9px; border:1px solid var(--border-strong); border-radius:6px; font-size:12.5px; background:white;">
+            </div>
+            <div>
+              <label style="display:block; font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">Fecha Desde:</label>
+              <input type="date" id="cons-filtro-manilla-fecha-desde" onchange="filtrarConsultaManillas()" style="width:100%; padding:7px 9px; border:1px solid var(--border-strong); border-radius:6px; font-size:12.5px; background:white;">
+            </div>
+            <div>
+              <label style="display:block; font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">Fecha Hasta:</label>
+              <input type="date" id="cons-filtro-manilla-fecha-hasta" onchange="filtrarConsultaManillas()" style="width:100%; padding:7px 9px; border:1px solid var(--border-strong); border-radius:6px; font-size:12.5px; background:white;">
+            </div>
+            <div>
+              <label style="display:block; font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">Estado Manilla:</label>
+              <select id="cons-filtro-manilla-estado" onchange="filtrarConsultaManillas()" style="width:100%; padding:7px 9px; border:1px solid var(--border-strong); border-radius:6px; font-size:12.5px; background:white;">
+                <option value="todas">Todas</option>
+                <option value="libre">Libres</option>
+                <option value="asignada">Asignadas</option>
+              </select>
+            </div>
           </div>
+
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th># Manilla</th>
+                <th>Estado</th>
+                <th>Asignada A (Huésped / Rol)</th>
+                <th>Fecha / Estancia</th>
+              </tr>
+            </thead>
+            <tbody id="lista-manillas-consulta">
+              <tr><td colspan="4" style="text-align:center; padding:15px; color:#64748b;">Cargando manillas...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Bloque 2: Consulta y Filtración de Ocupación -->
+        <div style="background: var(--surface); padding: 20px; border-radius: 14px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-light);">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+            <h3 style="margin: 0; color: var(--brand-navy); font-size: 16px; font-weight: 800;">🏢 Consulta de Ocupación por Apartamento</h3>
+            <button type="button" onclick="exportarOcupacionConsultasCSV()" style="background: #059669; color: white; border: none; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px;">📊 Exportar Ocupación CSV</button>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 14px; background: var(--surface-subtle); padding: 12px; border-radius: 10px; border: 1px solid var(--border-light);">
+            <div>
+              <label style="display:block; font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">Buscar Apto / Propietario / Titular:</label>
+              <input type="text" id="cons-buscar-ocupacion" oninput="renderResumenOcupacionConsultas()" placeholder="Ej. 1501, Castro..." style="width:100%; padding:7px 10px; border:1px solid var(--border-strong); border-radius:6px; font-size:12.5px; background:white;">
+            </div>
+            <div>
+              <label style="display:block; font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">Estado / Cupo:</label>
+              <select id="cons-filtro-ocupacion" onchange="renderResumenOcupacionConsultas()" style="width:100%; padding:7px 10px; border:1px solid var(--border-strong); border-radius:6px; font-size:12.5px; background:white;">
+                <option value="todos">Todos los apartamentos</option>
+                <option value="ocupada">Ocupados</option>
+                <option value="disponible">Disponibles</option>
+                <option value="reservado">Reservados / Por llegar</option>
+                <option value="excedido">⚠️ Cupo excedido</option>
+              </select>
+            </div>
+          </div>
+
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Apartamento</th>
+                <th>Propietario</th>
+                <th>Estado</th>
+                <th>Ocupación / Cupo</th>
+                <th>Titular / Próximo</th>
+              </tr>
+            </thead>
+            <tbody id="tabla-consultas-ocupacion">
+              <tr><td colspan="5" style="text-align:center; padding:15px; color:#64748b;">Cargando ocupación...</td></tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
