@@ -9,7 +9,8 @@ const {
   obtenerBoletas,
   obtenerManillas,
   registrarBoletasMasivas,
-  registrarManillasMasivas
+  registrarManillasMasivas,
+  reponerManilla
 } = require('../controllers/inventarioController');
 
 router.use(verificarToken);
@@ -24,6 +25,7 @@ router.get('/boletas', obtenerBoletas);
 
 router.post('/manillas', crearManilla);
 router.post('/manillas/masivo', registrarManillasMasivas);
+router.post('/manillas/reponer', reponerManilla);
 router.get('/manillas', obtenerManillas);
 
 module.exports = router;

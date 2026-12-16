@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { registrarAuditoria } = require('../utils/auditoria');
+const { esManillaDisponible, actualizarEstadoManillaSeguro } = require('./inventarioController');
 
 const obtenerFechaBogota = () => {
   const partes = new Intl.DateTimeFormat('en-CA', {
@@ -236,6 +237,36 @@ const crearReserva = async (req, res) => {
     const excedeCupo = capacidadSugerida !== null && !Number.isNaN(Number(capacidadSugerida)) &&
       totalOcupantes > Number(capacidadSugerida);
 
+    const manillaTitularLimpia = String(manilla_titular || '').trim();
+    if (manillaTitularLimpia) {
+      const mRes = await client.query(
+        `SELECT * FROM manillas WHERE LOWER(TRIM(codigo_manilla)) = LOWER(TRIM($1)) AND edificio_id = $2 LIMIT 1 FOR UPDATE`,
+        [manillaTitularLimpia, edificioFinalId]
+      );
+      if (mRes.rows.length > 0 && !esManillaDisponible(mRes.rows[0])) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({
+          error: `La manilla titular #${manillaTitularLimpia} no está disponible (estado: ${mRes.rows[0].estado}, no reutilizable).`
+        });
+      }
+    }
+
+    for (const acomp of acompanantesLista) {
+      const codAcomp = String(acomp.manilla || acomp.codigo_manilla || '').trim();
+      if (codAcomp) {
+        const mAcompRes = await client.query(
+          `SELECT * FROM manillas WHERE LOWER(TRIM(codigo_manilla)) = LOWER(TRIM($1)) AND edificio_id = $2 LIMIT 1 FOR UPDATE`,
+          [codAcomp, edificioFinalId]
+        );
+        if (mAcompRes.rows.length > 0 && !esManillaDisponible(mAcompRes.rows[0])) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({
+            error: `La manilla #${codAcomp} del acompañante no está disponible (estado: ${mAcompRes.rows[0].estado}, no reutilizable).`
+          });
+        }
+      }
+    }
+
     await client.query(
       'SELECT id FROM reservas WHERE edificio_id = $1 FOR UPDATE',
       [edificioFinalId]
@@ -262,18 +293,21 @@ const crearReserva = async (req, res) => {
       [
         usuario_id, cliente_id, habitacion_id, fecha_entrada, fecha_salida,
         estadoFinal, total, boletaLimpia, vehiculo || 'NO', placa || '',
-        observaciones || '', manilla_titular || '', tipo_documento_titular || 'CC', foto_titular || '',
+        observaciones || '', manillaTitularLimpia, tipo_documento_titular || 'CC', foto_titular || '',
         edificioFinalId, numeroOrdenEdificio
       ]
     );
 
     const reservaCreada = nuevaReserva.rows[0];
 
-    if (manilla_titular) {
-      await client.query(
-        `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1 AND edificio_id = $2`,
-        [manilla_titular, edificioFinalId]
-      );
+    if (manillaTitularLimpia) {
+      await actualizarEstadoManillaSeguro(client, {
+        codigo: manillaTitularLimpia,
+        estado: 'asignada',
+        reutilizable: false,
+        motivo: `Asignada a reserva #${numeroOrdenEdificio}`,
+        edificioId: edificioFinalId
+      });
     }
 
     if (acompanantesLista.length > 0) {
@@ -295,12 +329,15 @@ const crearReserva = async (req, res) => {
           ]
         );
 
-        const codigoManillaAcomp = acomp.manilla || acomp.codigo_manilla;
+        const codigoManillaAcomp = String(acomp.manilla || acomp.codigo_manilla || '').trim();
         if (codigoManillaAcomp) {
-          await client.query(
-            `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1 AND edificio_id = $2`,
-            [codigoManillaAcomp, edificioFinalId]
-          );
+          await actualizarEstadoManillaSeguro(client, {
+            codigo: codigoManillaAcomp,
+            estado: 'asignada',
+            reutilizable: false,
+            motivo: `Asignada a acompañante en reserva #${numeroOrdenEdificio}`,
+            edificioId: edificioFinalId
+          });
         }
       }
     }
@@ -325,7 +362,7 @@ const crearReserva = async (req, res) => {
       accion: 'CHECKIN_CREAR_RESERVA',
       modulo: 'reservas',
       entidad_id: reservaCreada.id,
-      detalle: `Reserva #${numeroOrdenEdificio} (ID ${reservaCreada.id}) - Apto ${habitacion.numero} - Ocupantes: ${totalOcupantes}${capacidadSugerida ? `/${capacidadSugerida}` : ''} - Boleta #${boletaLimpia} - Manilla titular #${manilla_titular || 'N/A'}`
+      detalle: `Reserva #${numeroOrdenEdificio} (ID ${reservaCreada.id}) - Apto ${habitacion.numero} - Ocupantes: ${totalOcupantes}${capacidadSugerida ? `/${capacidadSugerida}` : ''} - Boleta #${boletaLimpia} - Manilla titular #${manillaTitularLimpia || 'N/A'}`
     });
 
     await client.query('COMMIT');
@@ -348,14 +385,19 @@ const crearReserva = async (req, res) => {
   }
 };
 
-const actualizarEstadoReserva = async (req, res) => {
+const aplicarCambioEstadoReserva = async (req, res, estadoForzado = null) => {
   const client = await db.getClient();
   try {
     await client.query('BEGIN');
 
     const { id } = req.params;
-    const { estado } = req.body;
+    const estado = estadoForzado || req.body?.estado;
     const edificioId = req.usuario?.edificio_id || null;
+
+    if (!estado) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Debes indicar el estado de la reserva.' });
+    }
 
     let query = 'UPDATE reservas SET estado = $1 WHERE id = $2';
     const params = [estado, id];
@@ -384,31 +426,42 @@ const actualizarEstadoReserva = async (req, res) => {
           habitacionId,
           edificioReserva
         ]);
+      } else {
+        await client.query('UPDATE habitaciones SET estado = $1 WHERE id = $2', ['Disponible', habitacionId]);
+      }
 
-        const acompManillas = await client.query(
-          `SELECT codigo_manilla FROM acompanantes WHERE reserva_id = $1 AND COALESCE(codigo_manilla, '') <> ''`,
-          [reservaActualizada.id]
-        );
-        const codigosManillas = [
-          reservaActualizada.manilla_titular,
-          ...acompManillas.rows.map(r => r.codigo_manilla)
-        ].filter(Boolean);
+      const acompManillas = await client.query(
+        `SELECT codigo_manilla FROM acompanantes WHERE reserva_id = $1 AND COALESCE(codigo_manilla, '') <> ''`,
+        [reservaActualizada.id]
+      );
+      const codigosManillas = [
+        reservaActualizada.manilla_titular,
+        ...acompManillas.rows.map(r => r.codigo_manilla)
+      ].filter(Boolean);
 
-        if (codigosManillas.length > 0) {
-          await client.query(
-            `UPDATE manillas SET estado = 'libre' WHERE codigo_manilla = ANY($1::text[]) AND edificio_id = $2`,
-            [codigosManillas, edificioReserva]
-          );
-        }
+      // Nunca vuelven a 'libre': quedan como 'usada' y no reutilizables
+      for (const cod of codigosManillas) {
+        await actualizarEstadoManillaSeguro(client, {
+          codigo: cod,
+          estado: 'usada',
+          reutilizable: false,
+          motivo: `Estancia ${estado} (reserva #${reservaActualizada.id})`,
+          edificioId: edificioReserva
+        });
+      }
 
-        if (estado === 'cancelada' && reservaActualizada.boleta) {
+      if (estado === 'cancelada' && reservaActualizada.boleta) {
+        if (edificioReserva) {
           await client.query(
             `UPDATE boletas SET usada = FALSE WHERE numero_boleta = $1 AND habitacion_id = $2 AND edificio_id = $3`,
             [reservaActualizada.boleta, habitacionId, edificioReserva]
           );
+        } else {
+          await client.query(
+            `UPDATE boletas SET usada = FALSE WHERE numero_boleta = $1 AND habitacion_id = $2`,
+            [reservaActualizada.boleta, habitacionId]
+          );
         }
-      } else {
-        await client.query('UPDATE habitaciones SET estado = $1 WHERE id = $2', ['Disponible', habitacionId]);
       }
     } else if (estado === 'ocupada' || estado === 'confirmada') {
       if (edificioReserva) {
@@ -446,6 +499,10 @@ const actualizarEstadoReserva = async (req, res) => {
     client.release();
   }
 };
+
+const actualizarEstadoReserva = async (req, res) => aplicarCambioEstadoReserva(req, res, null);
+
+const finalizarReservaCheckOut = async (req, res) => aplicarCambioEstadoReserva(req, res, 'finalizada');
 
 const obtenerAcompanantesReserva = async (req, res) => {
   const { reserva_id } = req.params;
@@ -495,12 +552,14 @@ const agregarAcompananteReserva = async (req, res) => {
 
     if (codigoManillaLimpio && edificioFinalId) {
       const manillaRes = await client.query(
-        `SELECT estado FROM manillas WHERE codigo_manilla = $1 AND edificio_id = $2 FOR UPDATE`,
+        `SELECT * FROM manillas WHERE LOWER(TRIM(codigo_manilla)) = LOWER(TRIM($1)) AND edificio_id = $2 LIMIT 1 FOR UPDATE`,
         [codigoManillaLimpio, edificioFinalId]
       );
-      if (manillaRes.rows.length > 0 && (manillaRes.rows[0].estado || '').toLowerCase() !== 'libre') {
+      if (manillaRes.rows.length > 0 && !esManillaDisponible(manillaRes.rows[0])) {
         await client.query('ROLLBACK');
-        return res.status(400).json({ error: `La manilla #${codigoManillaLimpio} ya se encuentra asignada o no está libre.` });
+        return res.status(400).json({
+          error: `La manilla #${codigoManillaLimpio} no está disponible (estado: ${manillaRes.rows[0].estado}, no reutilizable).`
+        });
       }
     }
 
@@ -525,17 +584,13 @@ const agregarAcompananteReserva = async (req, res) => {
     const resultado = await client.query(query, values);
 
     if (codigoManillaLimpio) {
-      if (edificioFinalId) {
-        await client.query(
-          `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1 AND edificio_id = $2`,
-          [codigoManillaLimpio, edificioFinalId]
-        );
-      } else {
-        await client.query(
-          `UPDATE manillas SET estado = 'asignada' WHERE codigo_manilla = $1`,
-          [codigoManillaLimpio]
-        );
-      }
+      await actualizarEstadoManillaSeguro(client, {
+        codigo: codigoManillaLimpio,
+        estado: 'asignada',
+        reutilizable: false,
+        motivo: `Asignada a acompañante en reserva #${reserva_id}`,
+        edificioId: edificioFinalId
+      });
     }
 
     const conteoOcupantesRes = await client.query(
@@ -590,6 +645,7 @@ module.exports = {
   obtenerReservas,
   crearReserva,
   actualizarEstadoReserva,
+  finalizarReservaCheckOut,
   obtenerAcompanantesReserva,
   agregarAcompananteReserva
 };

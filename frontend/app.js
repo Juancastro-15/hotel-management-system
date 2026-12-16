@@ -34,6 +34,16 @@ const PALETA_PANEL = {
   borde: '#cbd5e1'
 };
 
+const ESTADOS_MANILLA_NO_DISPONIBLES = new Set([
+  'asignada',
+  'ocupada',
+  'usada',
+  'perdida',
+  'extraviada',
+  'no_disponible',
+  'bloqueada'
+]);
+
 function setElementText(id, text) {
   const el = document.getElementById(id);
   if (el) el.innerText = text ?? '';
@@ -542,7 +552,6 @@ function buscarGlobalmente(terminoRaw) {
 
   const resultados = [];
 
-  // 1. Apartamentos
   (allRooms || []).forEach(room => {
     const num = String(room.numero || room.room_number || '').trim();
     const prop = [room.nombres_propietario, room.apellidos_propietario].filter(Boolean).join(' ').trim();
@@ -560,7 +569,6 @@ function buscarGlobalmente(terminoRaw) {
     }
   });
 
-  // 2. Reservas, huéspedes, acompañantes y boletas
   (allReservas || []).forEach(res => {
     const est = String(res.estado || '').toLowerCase();
     if (est === 'cancelada') return;
@@ -595,13 +603,12 @@ function buscarGlobalmente(terminoRaw) {
     }
   });
 
-  // 3. Manillas
   (inventarioManillasCache || []).forEach(m => {
     const cod = String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim();
     const asig = (asignacionesManillasMap instanceof Map && typeof normalizarCodigoManilla === 'function')
       ? asignacionesManillasMap.get(normalizarCodigoManilla(cod))
       : null;
-    const est = String(m.estado || 'libre').trim();
+    const est = obtenerClasificacionManilla(m, asig).etiqueta;
     const blob = `manilla ${cod} ${cod} ${est} ${asig?.persona || ''} ${asig?.documento || ''} ${asig?.apartamento || ''}`.toLowerCase();
     if (blob.includes(q)) {
       resultados.push({
@@ -700,7 +707,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-// --- REPOSICIÓN DE MANILLA PERDIDA (ASIGNAR NUEVA AL HUÉSPED) ---
+// --- CICLO DE VIDA Y REPOSICIÓN DE MANILLAS (NO REUTILIZABLES) ---
 
 const STORAGE_KEY_REPOSICIONES_MANILLAS = 'reposiciones_manillas_v1';
 
@@ -719,26 +726,78 @@ function guardarReposicionManillaLocal(registro) {
   }
 }
 
+function esManillaMarcadaComoUsadaOPerdida(manillaObj, asignacionObj = null) {
+  if (!manillaObj && !asignacionObj) return false;
+  if (manillaObj) {
+    const est = String(manillaObj.estado || '').trim().toLowerCase();
+    if (['perdida', 'extraviada', 'usada', 'no_disponible', 'bloqueada'].includes(est)) {
+      return true;
+    }
+    if (manillaObj.fue_usada === true || manillaObj.usada === true || manillaObj.reutilizable === false) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function obtenerClasificacionManilla(manillaObj, asignacionObj = null) {
+  const estRaw = String(manillaObj?.estado || 'libre').trim().toLowerCase();
+  const marcadaNoDisp = esManillaMarcadaComoUsadaOPerdida(manillaObj, asignacionObj);
+
+  if (estRaw === 'perdida' || estRaw === 'extraviada') {
+    return {
+      clave: 'perdida',
+      etiqueta: 'Perdida (No reusable)',
+      disponible: false,
+      badgeClass: 'manilla-badge manilla-asignada',
+      estiloExtra: 'background:#fee2e2; color:#b91c1c;'
+    };
+  }
+
+  if (estRaw === 'usada' || estRaw === 'no_disponible' || estRaw === 'bloqueada' || (marcadaNoDisp && !asignacionObj)) {
+    return {
+      clave: 'usada',
+      etiqueta: 'Usada (No reusable)',
+      disponible: false,
+      badgeClass: 'manilla-badge manilla-asignada',
+      estiloExtra: 'background:#fef3c7; color:#b45309;'
+    };
+  }
+
+  if (estRaw === 'asignada' || estRaw === 'ocupada' || Boolean(asignacionObj)) {
+    return {
+      clave: 'asignada',
+      etiqueta: 'Asignada',
+      disponible: false,
+      badgeClass: 'manilla-badge manilla-asignada',
+      estiloExtra: ''
+    };
+  }
+
+  return {
+    clave: 'libre',
+    etiqueta: 'Libre',
+    disponible: true,
+    badgeClass: 'manilla-badge manilla-libre',
+    estiloExtra: ''
+  };
+}
+
 function esManillaDisponibleParaReposicion(codigo) {
-  const codNorm = typeof normalizarCodigoManilla === 'function'
-    ? normalizarCodigoManilla(codigo)
-    : String(codigo || '').trim().toLowerCase();
+  const codNorm = normalizarCodigoManilla(codigo);
   if (!codNorm) return false;
+
+  const asig = asignacionesManillasMap instanceof Map ? asignacionesManillasMap.get(codNorm) : null;
+  if (asig) return false;
 
   if (Array.isArray(inventarioManillasCache) && inventarioManillasCache.length > 0) {
     const encontrada = inventarioManillasCache.find(m => {
       const mCod = String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim();
-      const mNorm = typeof normalizarCodigoManilla === 'function' ? normalizarCodigoManilla(mCod) : mCod.toLowerCase();
-      return mNorm === codNorm;
+      return normalizarCodigoManilla(mCod) === codNorm;
     });
     if (encontrada) {
-      const est = String(encontrada.estado || 'libre').toLowerCase();
-      return est === 'libre' || est === 'disponible';
+      return obtenerClasificacionManilla(encontrada, asig).disponible;
     }
-  }
-
-  if (asignacionesManillasMap instanceof Map && asignacionesManillasMap.has(codNorm)) {
-    return false;
   }
 
   return true;
@@ -753,17 +812,13 @@ async function reponerManillaPerdida(manillaAnteriorInicial = '', contexto = {})
   if (!anteriorRaw) return { ok: false, cancelado: true };
 
   const nuevaRaw = String(
-    prompt(`Manilla perdida: #${anteriorRaw}\nIngresa el código de la NUEVA manilla a asignar al huésped:`) ||
+    prompt(`Manilla perdida: #${anteriorRaw}\nIngresa el código de la NUEVA manilla (debe estar Libre y sin uso previo):`) ||
     ''
   ).trim();
   if (!nuevaRaw) return { ok: false, cancelado: true };
 
-  const normAnt = typeof normalizarCodigoManilla === 'function'
-    ? normalizarCodigoManilla(anteriorRaw)
-    : anteriorRaw.toLowerCase();
-  const normNueva = typeof normalizarCodigoManilla === 'function'
-    ? normalizarCodigoManilla(nuevaRaw)
-    : nuevaRaw.toLowerCase();
+  const normAnt = normalizarCodigoManilla(anteriorRaw);
+  const normNueva = normalizarCodigoManilla(nuevaRaw);
 
   if (normAnt === normNueva) {
     alert('La nueva manilla debe tener un código diferente al de la manilla perdida.');
@@ -771,7 +826,7 @@ async function reponerManillaPerdida(manillaAnteriorInicial = '', contexto = {})
   }
 
   if (!esManillaDisponibleParaReposicion(nuevaRaw)) {
-    alert(`La manilla #${nuevaRaw} no está libre o ya se encuentra asignada.`);
+    alert(`La manilla #${nuevaRaw} no está disponible (ya fue asignada, usada o marcada como perdida).`);
     return { ok: false, error: 'Manilla no disponible' };
   }
 
@@ -779,7 +834,10 @@ async function reponerManillaPerdida(manillaAnteriorInicial = '', contexto = {})
 
   const payload = {
     manilla_perdida: anteriorRaw,
+    estado_manilla_perdida: 'perdida',
+    reutilizable_manilla_perdida: false,
     manilla_nueva: nuevaRaw,
+    estado_manilla_nueva: 'asignada',
     motivo: motivo || 'Manilla perdida / extraviada',
     reserva_id: contexto.reservaId || null,
     apartamento: contexto.apartamento || null,
@@ -800,23 +858,52 @@ async function reponerManillaPerdida(manillaAnteriorInicial = '', contexto = {})
     }
   }
 
-  // Actualizar caché de inventario
-  if (Array.isArray(inventarioManillasCache)) {
-    inventarioManillasCache = inventarioManillasCache.map(m => {
+  // Marcar la manilla anterior como PERDIDA / NO REUTILIZABLE y la nueva como ASIGNADA
+  const actualizarListaManillas = (lista) => {
+    if (!Array.isArray(lista)) return lista;
+    let existeNueva = false;
+    const mapeada = lista.map(m => {
       const cod = String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim();
-      const norm = typeof normalizarCodigoManilla === 'function' ? normalizarCodigoManilla(cod) : cod.toLowerCase();
+      const norm = normalizarCodigoManilla(cod);
       if (norm === normAnt) {
-        return { ...m, estado: 'perdida', motivo_reposicion: payload.motivo };
+        return {
+          ...m,
+          estado: 'perdida',
+          fue_usada: true,
+          usada: true,
+          reutilizable: false,
+          motivo_reposicion: payload.motivo
+        };
       }
       if (norm === normNueva) {
-        return { ...m, estado: 'asignada' };
+        existeNueva = true;
+        return {
+          ...m,
+          estado: 'asignada',
+          fue_usada: true,
+          usada: true,
+          reutilizable: false
+        };
       }
       return m;
     });
-    manillasDetalleCache = inventarioManillasCache;
-  }
 
-  // Actualizar reserva si tiene asignada la manilla anterior
+    if (!existeNueva) {
+      mapeada.push({
+        codigo_manilla: nuevaRaw,
+        estado: 'asignada',
+        fue_usada: true,
+        usada: true,
+        reutilizable: false
+      });
+    }
+    return mapeada;
+  };
+
+  inventarioManillasCache = actualizarListaManillas(inventarioManillasCache);
+  manillasDetalleCache = inventarioManillasCache;
+
+  // Actualizar reserva si tenía asignada la manilla anterior
   (allReservas || []).forEach(res => {
     if (String(res.manilla_titular || '').trim().toLowerCase() === normAnt) {
       res.manilla_titular = nuevaRaw;
@@ -832,7 +919,7 @@ async function reponerManillaPerdida(manillaAnteriorInicial = '', contexto = {})
     }
   });
 
-  // Actualizar mapa de asignaciones en memoria
+  // Mover la asignación en el mapa de la manilla perdida a la nueva (sin liberar la anterior)
   if (asignacionesManillasMap instanceof Map) {
     const infoPrev = asignacionesManillasMap.get(normAnt);
     asignacionesManillasMap.delete(normAnt);
@@ -844,13 +931,246 @@ async function reponerManillaPerdida(manillaAnteriorInicial = '', contexto = {})
     }
   }
 
+  manillasDisponiblesCache = manillasDisponiblesCache.filter(c => {
+    const n = normalizarCodigoManilla(c);
+    return n !== normAnt && n !== normNueva;
+  });
+
   guardarReposicionManillaLocal(payload);
 
+  if (typeof filtrarTablaManillas === 'function') filtrarTablaManillas();
   if (typeof filtrarConsultaManillas === 'function') filtrarConsultaManillas();
   if (typeof renderConsultasGenerales === 'function') renderConsultasGenerales();
 
-  alert(`Reposición lista: manilla #${anteriorRaw} marcada como perdida y manilla #${nuevaRaw} asignada al huésped${apiOk ? '' : ' (guardada en registro local)'}.`);
+  alert(`Reposición completada: manilla #${anteriorRaw} queda marcada como PERDIDA (no reusable) y manilla #${nuevaRaw} queda ASIGNADA.`);
   return { ok: true, apiOk, payload };
+}
+
+// --- MENÚ DE ALERTAS DE CHECK-OUT (VENCIDOS / HOY / PRÓXIMOS) ---
+let tabMenuCheckOutActual = 'todos';
+
+function obtenerItemsAlertaCheckOut() {
+  const hoy = obtenerFechaLocalISO();
+  const items = [];
+  const vistos = new Set();
+
+  (allRooms || []).forEach(room => {
+    const roomId = String(room.id ?? room._id ?? '').trim();
+    const numApto = String(room.numero || room.room_number || 'S/N').trim();
+    const estadoRaw = String(room.estado || room.status || '').trim();
+    const estadoLower = estadoRaw.toLowerCase();
+    const reserva = obtenerReservaActivaParaHabitacion(room);
+
+    const fSalidaRaw = reserva?.fecha_salida || room.fecha_salida || room.fecha_fin || '';
+    const fSalida = fSalidaRaw ? String(fSalidaRaw).split('T')[0] : '';
+
+    const tieneOcupacionOReserva =
+      estadoLower === 'ocupada' ||
+      estadoLower.includes('reservado') ||
+      estadoLower.includes('por llegar') ||
+      Boolean(reserva);
+
+    if (!tieneOcupacionOReserva && !fSalida) return;
+
+    let categoria = 'proximos';
+    if (fSalida && fSalida < hoy) {
+      categoria = 'vencidos';
+    } else if (fSalida && fSalida === hoy) {
+      categoria = 'hoy';
+    } else if (!fSalida && estadoLower === 'ocupada') {
+      categoria = 'hoy';
+    }
+
+    const titular =
+      reserva?.cliente_nombre ||
+      reserva?.huesped_nombre ||
+      room.proximo_huesped ||
+      'Sin titular registrado';
+
+    const clave = `${roomId || numApto}-${reserva?.id || ''}-${fSalida}`;
+    if (vistos.has(clave)) return;
+    vistos.add(clave);
+
+    items.push({
+      roomId,
+      reservaId: reserva?.id || '',
+      numeroApto,
+      titular,
+      estado: estadoRaw || (reserva?.estado || 'Activa'),
+      fechaSalida: fSalida || 'Sin fecha',
+      categoria,
+      puedeCheckOut: Boolean(roomId) && (estadoLower === 'ocupada' || Boolean(reserva))
+    });
+  });
+
+  (allReservas || []).forEach(res => {
+    const est = String(res.estado || '').toLowerCase();
+    if (est === 'cancelada' || est === 'finalizada') return;
+
+    const roomId = String(res.habitacion_id ?? '').trim();
+    const numApto = String(res.habitacion_numero || roomId || 'S/N').trim();
+    const fSalida = res.fecha_salida ? String(res.fecha_salida).split('T')[0] : '';
+    const clave = `${roomId || numApto}-${res.id || ''}-${fSalida}`;
+    if (vistos.has(clave)) return;
+    vistos.add(clave);
+
+    let categoria = 'proximos';
+    if (fSalida && fSalida < hoy) categoria = 'vencidos';
+    else if (fSalida && fSalida === hoy) categoria = 'hoy';
+
+    items.push({
+      roomId,
+      reservaId: res.id || '',
+      numeroApto,
+      titular: res.cliente_nombre || res.huesped_nombre || 'Sin titular registrado',
+      estado: res.estado || 'Activa',
+      fechaSalida: fSalida || 'Sin fecha',
+      categoria,
+      puedeCheckOut: Boolean(roomId)
+    });
+  });
+
+  return items;
+}
+
+function actualizarBadgeCheckOuts() {
+  const badge = document.getElementById('badge-checkout-alertas');
+  if (!badge) return;
+  const items = obtenerItemsAlertaCheckOut();
+  const urgentes = items.filter(i => i.categoria === 'vencidos' || i.categoria === 'hoy').length;
+  badge.innerText = String(urgentes);
+}
+
+function cambiarTabMenuCheckOut(tab = 'todos') {
+  tabMenuCheckOutActual = tab;
+
+  const estilosActivos = {
+    todos: 'background:#0284c7; color:#fff;',
+    vencidos: 'background:#dc2626; color:#fff;',
+    hoy: 'background:#d97706; color:#fff;',
+    proximos: 'background:#0369a1; color:#fff;'
+  };
+  const estilosInactivos = {
+    todos: 'background:#e2e8f0; color:#334155;',
+    vencidos: 'background:#fee2e2; color:#b91c1c;',
+    hoy: 'background:#fef3c7; color:#b45309;',
+    proximos: 'background:#e0f2fe; color:#0369a1;'
+  };
+
+  document.querySelectorAll('#checkout-menu-tabs button[data-tab-checkout]').forEach(btn => {
+    const t = btn.getAttribute('data-tab-checkout');
+    const baseStyle = 'padding:7px 13px; border:none; border-radius:8px; font-weight:700; font-size:12px; cursor:pointer;';
+    btn.style.cssText = baseStyle + (t === tab ? (estilosActivos[t] || estilosActivos.todos) : (estilosInactivos[t] || estilosInactivos.todos));
+  });
+
+  renderListaMenuCheckOut();
+}
+
+function renderListaMenuCheckOut() {
+  const listaEl = document.getElementById('checkout-menu-lista');
+  if (!listaEl) return;
+
+  const todos = obtenerItemsAlertaCheckOut();
+  const filtrados = tabMenuCheckOutActual === 'todos'
+    ? todos
+    : todos.filter(i => i.categoria === tabMenuCheckOutActual);
+
+  if (!filtrados.length) {
+    const mensajeVacio = todos.length === 0
+      ? 'No hay apartamentos ocupados ni reservas/check-outs pendientes en este momento.'
+      : `No hay check-outs en la categoría "${tabMenuCheckOutActual}".`;
+
+    listaEl.innerHTML = `
+      <div style="padding:18px; border:1px dashed #cbd5e1; border-radius:10px; background:#f8fafc; color:#475569; text-align:center; font-size:13px;">
+        ${escapeHtml(mensajeVacio)}
+      </div>
+    `;
+    return;
+  }
+
+  const etiquetaCat = {
+    vencidos: { texto: '🚨 Vencido', bg: '#fee2e2', color: '#b91c1c' },
+    hoy: { texto: '🛫 Hoy', bg: '#fef3c7', color: '#b45309' },
+    proximos: { texto: '⏳ Próximo', bg: '#e0f2fe', color: '#0369a1' }
+  };
+
+  listaEl.innerHTML = filtrados.map(item => {
+    const meta = etiquetaCat[item.categoria] || etiquetaCat.proximos;
+    return `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:11px 14px; border:1px solid #e2e8f0; border-radius:10px; background:#ffffff;">
+        <div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="color:#0f172a; font-size:14px;">Apto ${escapeHtml(item.numeroApto)}</strong>
+            <span style="background:${meta.bg}; color:${meta.color}; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">${meta.texto}</span>
+            <span style="color:#64748b; font-size:12px;">Salida: <strong>${escapeHtml(item.fechaSalida)}</strong></span>
+          </div>
+          <div style="color:#475569; font-size:12.5px; margin-top:3px;">
+            Titular: <strong>${escapeHtml(item.titular)}</strong> · Estado: ${escapeHtml(item.estado)}
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          ${item.puedeCheckOut ? `
+            <button type="button" onclick="cerrarMenuAlertasCheckOut(); realizarCheckOut('${escapeJs(item.roomId)}');"
+              style="background:#dc2626; color:#fff; border:none; padding:7px 12px; border-radius:8px; cursor:pointer; font-weight:700; font-size:12px;">
+              Check-Out
+            </button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function abrirMenuAlertasCheckOut() {
+  const modal = document.getElementById('modal-menu-checkout');
+  if (!modal) return;
+
+  const hoy = obtenerFechaLocalISO();
+  setElementText('checkout-menu-fecha-ref', `Fecha de referencia: ${hoy}`);
+
+  const edificioId = localStorage.getItem('edificio_id');
+  const qp = new URLSearchParams({ limit: '500' });
+  if (edificioId) qp.set('edificio_id', edificioId);
+
+  const fetches = [];
+  if (!allRooms || !allRooms.length) {
+    fetches.push(
+      authFetch(`${API_URL}/habitaciones?${qp}&_=${Date.now()}`, { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : []))
+        .then(d => {
+          const rooms = Array.isArray(d) ? d : (d?.habitaciones || d?.data || []);
+          allRooms = edificioId ? rooms.filter(rm => String(rm.edificio_id ?? '') === String(edificioId)) : rooms;
+        })
+        .catch(() => {})
+    );
+  }
+  if (!allReservas || !allReservas.length) {
+    fetches.push(
+      authFetch(`${API_URL}/reservas?limit=300&_=${Date.now()}`, { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : []))
+        .then(d => {
+          allReservas = Array.isArray(d) ? d : (d?.data || d?.reservas || []);
+        })
+        .catch(() => {})
+    );
+  }
+
+  if (fetches.length) {
+    await Promise.allSettled(fetches);
+  }
+
+  actualizarBadgeCheckOuts();
+  cambiarTabMenuCheckOut(tabMenuCheckOutActual || 'todos');
+
+  modal.classList.remove('hidden');
+  modal.style.display = 'flex';
+}
+
+function cerrarMenuAlertasCheckOut() {
+  const modal = document.getElementById('modal-menu-checkout');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.style.display = 'none';
 }
 
 // --- MÓDULO DE CONSULTAS GENERALES ---
@@ -891,6 +1211,7 @@ async function cargarConsultasGenerales(forceRefresh = false) {
     asignacionesManillasMap = await construirMapaAsignacionesManillas(inventarioManillasCache).catch(() => asignacionesManillasMap);
   }
 
+  actualizarBadgeCheckOuts();
   loadedSections.add('consultas');
   renderConsultasGenerales();
 }
@@ -949,7 +1270,6 @@ function hayCruceFechas(entradaA, salidaA, desdeFiltro, hastaFiltro) {
   return (fIni || fFin) <= (hastaFiltro || '9999-12-31') && (fFin || fIni) >= (desdeFiltro || '0000-01-01');
 }
 
-
 function obtenerFechaLocalISO(fecha = new Date()) {
   const dObj = fecha instanceof Date ? fecha : new Date(fecha);
   if (Number.isNaN(dObj.getTime())) return '';
@@ -1003,7 +1323,11 @@ function renderConsultasGenerales() {
     const aptosLibres = enriquecidas.filter(x => x.estadoLower === 'disponible').slice(0, 4);
     if (aptosLibres.length) tips.push(`✅ <strong>Aptos disponibles:</strong> ${aptosLibres.map(a => `Apto ${escapeHtml(a.numero)} (${a.capMax} pax)`).join(' · ')}`);
     const manillasLibres = (inventarioManillasCache || [])
-      .filter(m => String(m.estado || 'libre').toLowerCase() === 'libre')
+      .filter(m => {
+        const cod = String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim();
+        const asig = asignacionesManillasMap instanceof Map ? asignacionesManillasMap.get(normalizarCodigoManilla(cod)) : null;
+        return obtenerClasificacionManilla(m, asig).disponible;
+      })
       .map(m => String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim()).filter(Boolean)
       .sort((a, b) => parseInt(a, 10) - parseInt(b, 10)).slice(0, 6);
     if (manillasLibres.length) tips.push(`📿 <strong>Manillas libres:</strong> ${manillasLibres.map(c => `#${escapeHtml(c)}`).join(', ')}`);
@@ -1036,15 +1360,19 @@ function filtrarConsultaManillas() {
     const cod = String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim();
     const num = parseInt(cod, 10);
     const asig = asignacionesManillasMap instanceof Map ? asignacionesManillasMap.get(normalizarCodigoManilla(cod)) : null;
-    const esAsig = ['asignada', 'ocupada'].includes(String(m.estado || 'libre').toLowerCase());
-    if (estSel === 'libre' && esAsig) return false;
-    if (estSel === 'asignada' && !esAsig) return false;
+    const clasif = obtenerClasificacionManilla(m, asig);
+
+    if (estSel === 'libre' && !clasif.disponible) return false;
+    if (estSel === 'asignada' && clasif.disponible) return false;
+    if (estSel === 'perdida' && clasif.clave !== 'perdida') return false;
+    if (estSel === 'usada' && clasif.clave !== 'usada') return false;
+
     if (!Number.isNaN(desde) && (Number.isNaN(num) || num < desde)) return false;
     if (!Number.isNaN(hasta) && (Number.isNaN(num) || num > hasta)) return false;
     const fecha = asig?.fechaReferencia || extraerFechaManillaIso(m);
     if (fDesde && (!fecha || fecha < fDesde)) return false;
     if (fHasta && (!fecha || fecha > fHasta)) return false;
-    if (texto && ![cod, asig?.persona, asig?.documento, asig?.apartamento].some(v => String(v || '').toLowerCase().includes(texto))) return false;
+    if (texto && ![cod, clasif.etiqueta, asig?.persona, asig?.documento, asig?.apartamento].some(v => String(v || '').toLowerCase().includes(texto))) return false;
     return true;
   });
 
@@ -1056,12 +1384,14 @@ function filtrarConsultaManillas() {
 
   tbody.innerHTML = items.map(m => {
     const cod = String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '—').trim();
-    const esAsig = ['asignada', 'ocupada'].includes(String(m.estado || 'libre').toLowerCase());
     const asig = asignacionesManillasMap instanceof Map ? asignacionesManillasMap.get(normalizarCodigoManilla(cod)) : null;
+    const clasif = obtenerClasificacionManilla(m, asig);
+    const estiloBadge = clasif.estiloExtra ? `style="${clasif.estiloExtra}"` : '';
+
     return `<tr>
       <td><strong>#${escapeHtml(cod)}</strong></td>
-      <td><span class="manilla-badge ${esAsig ? 'manilla-asignada' : 'manilla-libre'}">${esAsig ? 'Asignada' : 'Libre'}</span></td>
-      <td>${asig ? `<strong>${escapeHtml(asig.persona)}</strong> <small>(${escapeHtml(asig.rol)})</small><br><small style="color:#64748b;">Doc: ${escapeHtml(asig.documento)} · Apto ${escapeHtml(asig.apartamento)}</small>` : '<span style="color:#64748b;">Sin asignar</span>'}</td>
+      <td><span class="${clasif.badgeClass}" ${estiloBadge}>${escapeHtml(clasif.etiqueta)}</span></td>
+      <td>${asig ? `<strong>${escapeHtml(asig.persona)}</strong> <small>(${escapeHtml(asig.rol)})</small><br><small style="color:#64748b;">Doc: ${escapeHtml(asig.documento)} · Apto ${escapeHtml(asig.apartamento)}</small>` : `<span style="color:#64748b;">${clasif.disponible ? 'Sin asignar' : 'No reutilizable'}</span>`}</td>
       <td><small>${escapeHtml(asig?.rangoFechas || extraerFechaManillaIso(m) || '—')}</small></td>
     </tr>`;
   }).join('');
@@ -1692,6 +2022,7 @@ async function loadRooms() {
     loadedSections.add('habitaciones');
     renderRoomsTable(allRooms);
     updateKPIs(allRooms);
+    actualizarBadgeCheckOuts();
   } catch (err) {
     if (err.message !== 'Sesión expirada') {
       console.error('Error al cargar habitaciones:', err);
@@ -2147,9 +2478,15 @@ async function obtenerManillasDisponibles() {
     });
     if (res.ok) {
       const data = await res.json();
-      return data
-        .filter(m => (m.estado || 'libre').toLowerCase() === 'libre')
-        .map(m => m.codigo_manilla)
+      const lista = Array.isArray(data) ? data : [];
+      return lista
+        .filter(m => {
+          const cod = String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim();
+          const asig = asignacionesManillasMap instanceof Map ? asignacionesManillasMap.get(normalizarCodigoManilla(cod)) : null;
+          return obtenerClasificacionManilla(m, asig).disponible;
+        })
+        .map(m => String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim())
+        .filter(Boolean)
         .sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
     }
   } catch (err) {
@@ -2173,6 +2510,7 @@ async function refrescarCacheInventarioCheckIn() {
 
     inventarioBoletasCache = resBol.ok ? await resBol.json() : [];
     inventarioManillasCache = resMan.ok ? await resMan.json() : [];
+    manillasDetalleCache = inventarioManillasCache;
   } catch {
     inventarioBoletasCache = [];
     inventarioManillasCache = [];
@@ -2185,20 +2523,21 @@ function evaluarEstadoManillaEnVivo(codigo) {
     return { estado: 'vacio', texto: 'Sin ingresar', color: '#64748b' };
   }
 
+  const asig = asignacionesManillasMap instanceof Map ? asignacionesManillasMap.get(normalizarCodigoManilla(limpio)) : null;
   const manilla = (inventarioManillasCache || []).find(
-    m => String(m.codigo_manilla || '').trim().toLowerCase() === limpio
+    m => String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim().toLowerCase() === limpio
   );
 
-  if (!manilla) {
+  if (!manilla && !asig) {
     return { estado: 'no_existe', texto: 'No existe', color: '#dc2626' };
   }
 
-  const est = String(manilla.estado || 'libre').trim().toLowerCase();
-  if (est === 'libre' || est === 'disponible') {
+  const clasif = obtenerClasificacionManilla(manilla, asig);
+  if (clasif.disponible) {
     return { estado: 'libre', texto: 'Libre', color: PALETA_PANEL.exito };
   }
 
-  return { estado: 'asignada', texto: `Ya asignada (${manilla.estado})`, color: '#d97706' };
+  return { estado: clasif.clave, texto: clasif.etiqueta, color: '#dc2626' };
 }
 
 function evaluarEstadoBoletaEnVivo(numeroBoleta, habitacionId) {
@@ -3504,14 +3843,15 @@ function filtrarTablaManillas() {
   const estadoSel = (document.getElementById('filtro-manilla-estado')?.value || 'todas').toLowerCase();
 
   const filtradas = (manillasDetalleCache || []).filter(m => {
-    const codStr = String(m.codigo_manilla ?? '').trim();
+    const codStr = String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim();
     const codNum = parseInt(codStr, 10);
-    const estLower = String(m.estado || 'libre').toLowerCase();
-    const esAsignada = estLower === 'asignada' || estLower === 'ocupada';
     const asig = asignacionesManillasMap.get(normalizarCodigoManilla(codStr)) || null;
+    const clasif = obtenerClasificacionManilla(m, asig);
 
-    if (estadoSel === 'libre' && esAsignada) return false;
-    if (estadoSel === 'asignada' && !esAsignada) return false;
+    if (estadoSel === 'libre' && !clasif.disponible) return false;
+    if (estadoSel === 'asignada' && clasif.disponible) return false;
+    if (estadoSel === 'perdida' && clasif.clave !== 'perdida') return false;
+    if (estadoSel === 'usada' && clasif.clave !== 'usada') return false;
 
     if (!Number.isNaN(desdeNum) && (Number.isNaN(codNum) || codNum < desdeNum)) return false;
     if (!Number.isNaN(hastaNum) && (Number.isNaN(codNum) || codNum > hastaNum)) return false;
@@ -3522,10 +3862,11 @@ function filtrarTablaManillas() {
 
     if (texto) {
       const matchCod = codStr.toLowerCase().includes(texto);
+      const matchEst = clasif.etiqueta.toLowerCase().includes(texto);
       const matchPersona = String(asig?.persona || '').toLowerCase().includes(texto);
       const matchDoc = String(asig?.documento || '').toLowerCase().includes(texto);
       const matchApto = String(asig?.apartamento || '').toLowerCase().includes(texto);
-      if (!matchCod && !matchPersona && !matchDoc && !matchApto) return false;
+      if (!matchCod && !matchEst && !matchPersona && !matchDoc && !matchApto) return false;
     }
 
     return true;
@@ -3537,21 +3878,21 @@ function filtrarTablaManillas() {
   }
 
   tbody.innerHTML = filtradas.map(m => {
-    const estadoLower = (m.estado || 'libre').toLowerCase();
-    const esAsignada = estadoLower === 'asignada' || estadoLower === 'ocupada';
-    const estadoBadge = esAsignada
-      ? `<span class="manilla-badge manilla-asignada">Asignada</span>`
-      : `<span class="manilla-badge manilla-libre">Libre</span>`;
+    const codStr = String(m.codigo_manilla ?? m.codigo ?? m.numero ?? '').trim();
+    const asig = asignacionesManillasMap.get(normalizarCodigoManilla(codStr));
+    const clasif = obtenerClasificacionManilla(m, asig);
+    const estiloBadge = clasif.estiloExtra ? `style="${clasif.estiloExtra}"` : '';
 
-    const asig = asignacionesManillasMap.get(normalizarCodigoManilla(m.codigo_manilla));
+    const estadoBadge = `<span class="${clasif.badgeClass}" ${estiloBadge}>${escapeHtml(clasif.etiqueta)}</span>`;
+
     const asignadoHtml = asig
       ? `<div>
            <strong>${escapeHtml(asig.persona)}</strong> <span style="font-size:11px; color:#475569;">(${escapeHtml(asig.rol)})</span><br>
            <small style="color:#64748b;">Doc: ${escapeHtml(asig.documento)} · Apto ${escapeHtml(asig.apartamento)}</small>
          </div>`
-      : (esAsignada
-          ? '<span style="color:#d97706; font-size:12px;">Asignada (sin detalle en reserva cargada)</span>'
-          : '<span style="color:#64748b; font-size:12px;">Sin asignar</span>');
+      : (clasif.disponible
+          ? '<span style="color:#64748b; font-size:12px;">Sin asignar</span>'
+          : `<span style="color:#b45309; font-size:12px;">${escapeHtml(clasif.etiqueta)}</span>`);
 
     const fechaHtml = asig?.rangoFechas
       ? `<small style="color:#334155;">${escapeHtml(asig.rangoFechas)}</small>`
@@ -3559,7 +3900,7 @@ function filtrarTablaManillas() {
 
     return `
       <tr>
-        <td><strong>#${escapeHtml(m.codigo_manilla)}</strong></td>
+        <td><strong>#${escapeHtml(codStr)}</strong></td>
         <td>${estadoBadge}</td>
         <td>${asignadoHtml}</td>
         <td>${fechaHtml}</td>
@@ -3742,7 +4083,6 @@ async function realizarCheckOut(id) {
     const roomObj = (allRooms || []).find(r => String(r.id ?? r._id) === String(id));
     const roomNum = String(roomObj?.numero || roomObj?.room_number || '').trim().toLowerCase();
 
-    // Buscar reserva activa asociada a la habitación para finalizarla si existe
     let reservasCandidatas = Array.isArray(allReservas) ? allReservas : [];
     if (!reservasCandidatas.length) {
       try {
@@ -4002,6 +4342,7 @@ async function loadHistorialReservas() {
       const reservas = Array.isArray(data) ? data : (data.data || data.reservas || []);
       allReservas = reservas;
       loadedSections.add('reservas');
+      actualizarBadgeCheckOuts();
       renderTablaHistorial(obtenerReservasFiltradas());
     }
   } catch (err) {

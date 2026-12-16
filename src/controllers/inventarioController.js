@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { registrarAuditoria } = require('../utils/auditoria');
 
 const verificarHabitacionEnEdificio = async (habitacionId, edificioId) => {
   if (!habitacionId) return false;
@@ -7,6 +8,15 @@ const verificarHabitacionEnEdificio = async (habitacionId, edificioId) => {
     [habitacionId, edificioId]
   );
   return res.rows.length > 0;
+};
+
+const esManillaDisponible = (manillaRow) => {
+  const estadoNorm = String(manillaRow?.estado || '').toLowerCase().trim();
+  const reutilizableVal = manillaRow?.reutilizable;
+  const esReutilizable = reutilizableVal === undefined || reutilizableVal === null
+    ? true
+    : Boolean(reutilizableVal);
+  return estadoNorm === 'libre' && esReutilizable;
 };
 
 const validarManilla = async (req, res) => {
@@ -23,9 +33,9 @@ const validarManilla = async (req, res) => {
     }
 
     const resultado = await db.query(
-      `SELECT id, codigo_manilla, estado, edificio_id
+      `SELECT *
        FROM manillas
-       WHERE codigo_manilla = $1 AND edificio_id = $2
+       WHERE LOWER(TRIM(codigo_manilla)) = LOWER(TRIM($1)) AND edificio_id = $2
        LIMIT 1`,
       [codigo, edificioId]
     );
@@ -36,23 +46,36 @@ const validarManilla = async (req, res) => {
         existe: false,
         estado_validacion: 'no_existe',
         estado: null,
+        reutilizable: false,
         mensaje: `La manilla #${codigo} no existe en el inventario de este edificio.`
       });
     }
 
     const manilla = resultado.rows[0];
     const estadoNorm = String(manilla.estado || '').toLowerCase().trim();
-    const estaLibre = estadoNorm === 'libre';
+    const disponible = esManillaDisponible(manilla);
+
+    let estadoValidacion = 'no_disponible';
+    if (disponible) {
+      estadoValidacion = 'libre';
+    } else if (estadoNorm === 'perdida') {
+      estadoValidacion = 'perdida';
+    } else if (estadoNorm === 'usada') {
+      estadoValidacion = 'usada';
+    } else if (estadoNorm === 'asignada' || estadoNorm === 'ocupada') {
+      estadoValidacion = 'asignada';
+    }
 
     return res.json({
-      valido: estaLibre,
+      valido: disponible,
       existe: true,
-      estado_validacion: estaLibre ? 'libre' : 'asignada',
+      estado_validacion: estadoValidacion,
       estado: manilla.estado,
+      reutilizable: disponible,
       manilla,
-      mensaje: estaLibre
+      mensaje: disponible
         ? `Manilla #${codigo} disponible y lista para asignar.`
-        : `Manilla #${codigo} no disponible (estado actual: ${manilla.estado}).`
+        : `Manilla #${codigo} no disponible (estado actual: ${manilla.estado}, no reutilizable).`
     });
   } catch (err) {
     console.error('Error al validar manilla:', err);
@@ -230,10 +253,24 @@ const crearManilla = async (req, res) => {
   const { codigo_manilla } = req.body;
   const edificioId = req.usuario?.edificio_id || 1;
   try {
-    const resultado = await db.query(
-      `INSERT INTO manillas (codigo_manilla, estado, edificio_id) VALUES ($1, 'libre', $2) RETURNING *`,
-      [codigo_manilla, edificioId]
-    );
+    let resultado;
+    try {
+      resultado = await db.query(
+        `INSERT INTO manillas (codigo_manilla, estado, reutilizable, edificio_id)
+         VALUES ($1, 'libre', TRUE, $2) RETURNING *`,
+        [codigo_manilla, edificioId]
+      );
+    } catch (err) {
+      if (err.code === '42703') {
+        resultado = await db.query(
+          `INSERT INTO manillas (codigo_manilla, estado, edificio_id)
+           VALUES ($1, 'libre', $2) RETURNING *`,
+          [codigo_manilla, edificioId]
+        );
+      } else {
+        throw err;
+      }
+    }
     res.status(201).json({ mensaje: 'Manilla registrada con éxito', manilla: resultado.rows[0] });
   } catch (err) {
     console.error('Error al crear manilla:', err);
@@ -256,13 +293,20 @@ const registrarManillasMasivas = async (req, res) => {
       const codigo_manilla = String(i);
       try {
         await db.query(
-          `INSERT INTO manillas (codigo_manilla, estado, edificio_id)
-           VALUES ($1, 'libre', $2)
+          `INSERT INTO manillas (codigo_manilla, estado, reutilizable, edificio_id)
+           VALUES ($1, 'libre', TRUE, $2)
            ON CONFLICT (codigo_manilla, edificio_id) DO NOTHING`,
           [codigo_manilla, edificioId]
         );
       } catch (conflictErr) {
-        if (conflictErr.code === '42P10') {
+        if (conflictErr.code === '42703') {
+          await db.query(
+            `INSERT INTO manillas (codigo_manilla, estado, edificio_id)
+             VALUES ($1, 'libre', $2)
+             ON CONFLICT (codigo_manilla, edificio_id) DO NOTHING`,
+            [codigo_manilla, edificioId]
+          );
+        } else if (conflictErr.code === '42P10') {
           await db.query(
             `INSERT INTO manillas (codigo_manilla, estado, edificio_id)
              VALUES ($1, 'libre', $2)
@@ -295,10 +339,180 @@ const obtenerManillas = async (req, res) => {
 
     query += ' ORDER BY id DESC';
     const resultado = await db.query(query, params);
-    res.json(resultado.rows);
+    const rows = resultado.rows.map(r => ({
+      ...r,
+      reutilizable: r.reutilizable === undefined || r.reutilizable === null
+        ? String(r.estado || '').toLowerCase().trim() === 'libre'
+        : Boolean(r.reutilizable)
+    }));
+    res.json(rows);
   } catch (err) {
     console.error('Error al obtener manillas:', err);
     res.status(500).json({ error: 'Error al obtener las manillas' });
+  }
+};
+
+const actualizarEstadoManillaSeguro = async (client, { codigo, estado, reutilizable, motivo, edificioId }) => {
+  const codigoLimpio = String(codigo || '').trim();
+  if (!codigoLimpio) return;
+
+  try {
+    const params = [estado, Boolean(reutilizable), motivo || null, codigoLimpio];
+    let sql = `
+      UPDATE manillas
+      SET estado = $1::estado_manilla_enum,
+          reutilizable = $2,
+          motivo_estado = $3,
+          actualizado_en = NOW()
+      WHERE LOWER(TRIM(codigo_manilla)) = LOWER(TRIM($4))
+    `;
+    if (edificioId) {
+      params.push(edificioId);
+      sql += ` AND edificio_id = $${params.length}`;
+    }
+    await client.query(sql, params);
+  } catch (err) {
+    // Fallback si aún no existe el ENUM o alguna columna opcional
+    if (err.code === '42703' || err.code === '42804' || err.code === '22P02') {
+      const paramsFallback = [estado, codigoLimpio];
+      let sqlFallback = `
+        UPDATE manillas
+        SET estado = $1
+        WHERE LOWER(TRIM(codigo_manilla)) = LOWER(TRIM($2))
+      `;
+      if (edificioId) {
+        paramsFallback.push(edificioId);
+        sqlFallback += ` AND edificio_id = $${paramsFallback.length}`;
+      }
+      await client.query(sqlFallback, paramsFallback);
+    } else {
+      throw err;
+    }
+  }
+};
+
+const reponerManilla = async (req, res) => {
+  const manillaPerdida = String(
+    req.body?.manilla_perdida ?? req.body?.codigo_anterior ?? req.body?.manilla_anterior ?? ''
+  ).trim();
+  const manillaNueva = String(
+    req.body?.manilla_nueva ?? req.body?.codigo_nuevo ?? ''
+  ).trim();
+  const motivo = String(req.body?.motivo || 'Manilla perdida / extraviada').trim();
+  const reservaId = req.body?.reserva_id || null;
+  const edificioId = req.body?.edificio_id || req.usuario?.edificio_id || 1;
+
+  if (!manillaPerdida || !manillaNueva) {
+    return res.status(400).json({
+      error: 'Debes indicar el código de la manilla perdida y el código de la nueva manilla.'
+    });
+  }
+
+  if (manillaPerdida.toLowerCase() === manillaNueva.toLowerCase()) {
+    return res.status(400).json({
+      error: 'La manilla nueva debe tener un código diferente al de la manilla perdida.'
+    });
+  }
+
+  const client = await db.getClient();
+  try {
+    await client.query('BEGIN');
+
+    const { rows: rowsNueva } = await client.query(
+      `SELECT *
+       FROM manillas
+       WHERE LOWER(TRIM(codigo_manilla)) = LOWER(TRIM($1)) AND edificio_id = $2
+       LIMIT 1 FOR UPDATE`,
+      [manillaNueva, edificioId]
+    );
+
+    if (!rowsNueva.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({
+        error: `La manilla #${manillaNueva} no existe en el inventario de este edificio.`
+      });
+    }
+
+    const nuevaRow = rowsNueva[0];
+    if (!esManillaDisponible(nuevaRow)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        error: `La manilla #${manillaNueva} no está disponible (estado actual: ${nuevaRow.estado}, no reutilizable).`
+      });
+    }
+
+    // Marcar manilla anterior como perdida y no reutilizable (nunca vuelve a libre)
+    await actualizarEstadoManillaSeguro(client, {
+      codigo: manillaPerdida,
+      estado: 'perdida',
+      reutilizable: false,
+      motivo,
+      edificioId
+    });
+
+    // Asignar manilla nueva y marcarla como no reutilizable
+    await actualizarEstadoManillaSeguro(client, {
+      codigo: manillaNueva,
+      estado: 'asignada',
+      reutilizable: false,
+      motivo: 'Asignada por reposición',
+      edificioId
+    });
+
+    try {
+      if (reservaId) {
+        await client.query(
+          `UPDATE reservas
+           SET manilla_titular = $1
+           WHERE id = $2 AND LOWER(TRIM(COALESCE(manilla_titular, ''))) = LOWER(TRIM($3))`,
+          [manillaNueva, reservaId, manillaPerdida]
+        );
+      } else {
+        await client.query(
+          `UPDATE reservas
+           SET manilla_titular = $1
+           WHERE edificio_id = $2 AND LOWER(TRIM(COALESCE(manilla_titular, ''))) = LOWER(TRIM($3))`,
+          [manillaNueva, edificioId, manillaPerdida]
+        );
+      }
+    } catch {
+      // Ignora si no coincide como titular
+    }
+
+    try {
+      await client.query(
+        `UPDATE acompanantes
+         SET codigo_manilla = $1
+         WHERE LOWER(TRIM(COALESCE(codigo_manilla, ''))) = LOWER(TRIM($2))`,
+        [manillaNueva, manillaPerdida]
+      );
+    } catch {
+      // Ignora si no coincide como acompañante
+    }
+
+    await registrarAuditoria({
+      client,
+      edificio_id: edificioId,
+      usuario: req.usuario,
+      accion: 'MANILLA_REPONER',
+      modulo: 'inventario',
+      entidad_id: reservaId ? (parseInt(reservaId, 10) || null) : nuevaRow.id,
+      detalle: `Reposición de manilla: #${manillaPerdida} marcada como 'perdida' (no reutilizable) y #${manillaNueva} asignada (motivo: ${motivo})`
+    });
+
+    await client.query('COMMIT');
+
+    return res.status(200).json({
+      mensaje: `Manilla #${manillaPerdida} marcada como perdida (no reutilizable) y manilla #${manillaNueva} asignada.`,
+      manilla_perdida: { codigo: manillaPerdida, estado: 'perdida', reutilizable: false },
+      manilla_nueva: { codigo: manillaNueva, estado: 'asignada', reutilizable: false }
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error al reponer manilla:', err);
+    return res.status(500).json({ error: 'Error interno al procesar la reposición de manilla.' });
+  } finally {
+    client.release();
   }
 };
 
@@ -310,5 +524,8 @@ module.exports = {
   obtenerBoletas,
   crearManilla,
   registrarManillasMasivas,
-  obtenerManillas
+  obtenerManillas,
+  reponerManilla,
+  esManillaDisponible,
+  actualizarEstadoManillaSeguro
 };
